@@ -5,13 +5,13 @@ Point an Android phone at the night sky and switch on AR to trace constellation 
 ## First observation
 
 1. Open the camera and allow permission. Use **Field guide** to read without granting camera access.
-2. Tap **AR off** to turn on constellation marks. Use **Location** to request a GPS fix or enter signed latitude and longitude. South and west are negative. GPS can take longer without data service.
+2. Tap **AR off** to turn on constellation marks. Use **Location** to get a position from the phone or search for a nearby city from the bundled list. If the phone is still looking for satellites, you can pick a city while you wait. Manual coordinates are available in the location screen.
 3. Point at a recognizable bright star. If the app reports uncertain heading, step away from metal or magnets and move the phone slowly through a figure eight.
 4. Tap a star, line or label. Use **Read entry** for the full article, then **Back** to return. Tap **AR on** to clear the overlay.
 
 The phone predicts where stars are from the clock, location and sensors. Clouds, city lights and a phone camera's sensitivity can hide real stars. The [pointing notes](docs/pointing.md) explain alignment limits and recovery.
 
-The app has no internet permission. All 88 constellations, 1,025 star profiles and the credits ship in the package. Camera frames stay in the preview. A manually entered location stays in app storage. GPS fixes remain in memory.
+The app has no internet permission. All 88 constellations, 1,025 star profiles and the credits ship in the package. Camera frames stay in the preview. A selected city or manually entered location stays in app storage. Device fixes remain in memory. See [city coverage and credits](docs/cities.md).
 
 ## Build and check
 
