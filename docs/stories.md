@@ -1,6 +1,6 @@
 # Stories and offline readings
 
-The Field Guide covers all 88 constellations with 144 substantial accounts. The constellation page starts with Observing Notes, Notable Stars and Nearby Constellations. Each story opens its own reading page with a transcript and bundled synthetic English narration. Ancient traditions are identified where they apply. Modern figures have naming or discovery histories grounded in their referents and the astronomical record.
+The Field Guide covers all 88 constellations with 144 accounts and about 16,800 words. Cancer, Orion and Taurus include longer retellings alongside distinct accounts of nearby stars and patterns. The constellation page starts with Observing Notes, Notable Stars and Nearby Constellations. Each story opens its own reading page with a transcript and bundled synthetic English narration. Ancient traditions are identified where they apply. Modern figures have naming or discovery histories grounded in their referents and the astronomical record.
 
 [stories.tsv](../app/src/main/assets/stories.tsv) is a UTF-8 table with no header. Each row contains the case-sensitive IAU abbreviation, stable slug, title, body, source label and HTTPS reference. A literal `\n\n` separates paragraphs. The corresponding reading is `app/src/main/assets/narration/{abbreviation}-{slug}.ogg`. Only the body is narrated. The app needs neither a speech engine nor a voice download.
 
