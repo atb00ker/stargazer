@@ -28,15 +28,24 @@ final class GuideReading {
         final String recording;
         final String title;
         final String body;
+        final boolean chapter;
         final String source;
         final String address;
 
         Story(String[] fields) {
             recording = fields[0] + "-" + fields[1];
+            chapter = fields[1].equals("chapter");
             title = fields[2];
             body = fields[3].replace("\\n", "\n");
             source = fields[4];
             address = fields[5];
+        }
+
+        String preview() {
+            for (String part : body.split("\n\\s*\n")) {
+                if (!part.startsWith("## ")) return part;
+            }
+            return "";
         }
     }
 

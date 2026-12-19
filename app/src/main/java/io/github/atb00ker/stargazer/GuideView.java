@@ -1,6 +1,7 @@
 package io.github.atb00ker.stargazer;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -20,14 +21,17 @@ import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.ArrayAdapter;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.PopupMenu;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Collections;
 import java.util.List;
@@ -47,6 +51,8 @@ final class GuideView extends LinearLayout {
     private final Runnable close;
     private final FrameLayout content;
     private final TextView heading;
+    private final Button contents;
+    private final SharedPreferences bookmarks;
     private final ArrayDeque<Page> history = new ArrayDeque<>();
     private Page current;
     private Map<String, List<GuideReading.Story>> stories;
@@ -56,6 +62,8 @@ final class GuideView extends LinearLayout {
         final View view;
         final ScrollView scroller;
         int scrollPosition;
+        String chapterKey;
+        List<TextView> sections = Collections.emptyList();
 
         Page(String title, View view) {
             this(title, view, view instanceof ScrollView ? (ScrollView) view : null);
@@ -74,6 +82,7 @@ final class GuideView extends LinearLayout {
         narration = new GuideNarration(activity);
         this.catalog = catalog;
         this.close = close;
+        bookmarks = activity.getSharedPreferences("chapter_positions", Context.MODE_PRIVATE);
         setOrientation(VERTICAL);
         setBackgroundColor(INK);
         LinearLayout bar = new LinearLayout(activity);
@@ -85,6 +94,9 @@ final class GuideView extends LinearLayout {
         if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
         heading.setPadding(activity.dp(12), 0, 0, 0);
         bar.addView(heading, new LayoutParams(0, -2, 1));
+        contents = activity.button("Contents", this::showContents);
+        contents.setVisibility(View.GONE);
+        bar.addView(contents, new LayoutParams(-2, -2));
         addView(bar, new LayoutParams(-1, -2));
         content = new FrameLayout(activity);
         addView(content, new LayoutParams(-1, 0, 1));
@@ -94,6 +106,24 @@ final class GuideView extends LinearLayout {
 
     void pauseNarration() {
         narration.stop();
+        if (current == null || current.chapterKey == null || !current.scroller.isLaidOut()) return;
+        int position = current.scroller.getScrollY();
+        if (bookmarks.getInt(current.chapterKey, -1) != position) {
+            bookmarks.edit().putInt(current.chapterKey, position).apply();
+        }
+    }
+
+    private void showContents() {
+        Page page = current;
+        if (page == null || page.sections.isEmpty()) return;
+        PopupMenu menu = new PopupMenu(activity, contents);
+        for (TextView section : page.sections) {
+            menu.getMenu().add(section.getText()).setOnMenuItemClickListener(item -> {
+                if (current == page) page.scroller.smoothScrollTo(0, section.getTop());
+                return true;
+            });
+        }
+        menu.show();
     }
 
     @Override protected void onDetachedFromWindow() {
@@ -122,6 +152,7 @@ final class GuideView extends LinearLayout {
         content.removeAllViews();
         current = page;
         heading.setText(page.title);
+        contents.setVisibility(page.sections.isEmpty() ? View.GONE : View.VISIBLE);
         content.addView(page.view, new FrameLayout.LayoutParams(-1, -1));
         if (page.scroller != null) page.scroller.post(() -> {
             if (current == page) page.scroller.scrollTo(0, page.scrollPosition);
@@ -303,8 +334,17 @@ final class GuideView extends LinearLayout {
             article.addView(diagram, chart);
             List<GuideReading.Story> entries = storyEntries().getOrDefault(id, Collections.emptyList());
             TextView storyJump = null;
+            GuideReading.Story chapter = null;
+            for (GuideReading.Story story : entries) {
+                if (story.chapter) {
+                    chapter = story;
+                    break;
+                }
+            }
             if (!entries.isEmpty()) {
-                storyJump = activity.button(getResources().getQuantityString(R.plurals.guide_story_count, entries.size(), entries.size()), () -> { });
+                String jumpLabel = chapter != null ? "Chapter and Stories ↓"
+                        : getResources().getQuantityString(R.plurals.guide_story_count, entries.size(), entries.size());
+                storyJump = activity.button(jumpLabel, () -> { });
                 storyJump.setTextColor(GOLD);
                 storyJump.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
                 storyJump.setPadding(activity.dp(8), 0, 0, 0);
@@ -326,7 +366,13 @@ final class GuideView extends LinearLayout {
                         ((ScrollView) article.getParent()).smoothScrollTo(0, storiesHeading.getTop());
                     }
                 });
-                for (GuideReading.Story story : entries) addStoryCard(article, constellation, story);
+                if (chapter != null) {
+                    addStoryCard(article, constellation, chapter);
+                    if (entries.size() > 1) paragraph(article, "Companion Stories", 21);
+                }
+                for (GuideReading.Story story : entries) {
+                    if (!story.chapter) addStoryCard(article, constellation, story);
+                }
             }
         } else {
             Catalog.Star star = catalog.starIndex.get(Integer.parseInt(id));
@@ -348,12 +394,18 @@ final class GuideView extends LinearLayout {
         card.setOrientation(VERTICAL);
         int inset = activity.dp(15);
         card.setPadding(inset, inset, inset, inset);
-        TextView title = activity.text(story.title, 19);
+        if (story.chapter) {
+            TextView label = activity.text("Constellation Chapter", 14);
+            label.setTextColor(MUTED);
+            label.setPadding(0, 0, 0, activity.dp(5));
+            card.addView(label, new LayoutParams(-1, -2));
+        }
+        TextView title = activity.text(story.title, story.chapter ? 22 : 19);
         title.setTextColor(GOLD);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         card.addView(title, new LayoutParams(-1, -2));
-        TextView lead = activity.text(story.body.split("\n", 2)[0], 15);
-        lead.setMaxLines(2);
+        TextView lead = activity.text(story.preview(), 15);
+        lead.setMaxLines(story.chapter ? 3 : 2);
         lead.setEllipsize(TextUtils.TruncateAt.END);
         lead.setTextColor(MUTED);
         lead.setPadding(0, activity.dp(6), 0, 0);
@@ -365,8 +417,13 @@ final class GuideView extends LinearLayout {
     private void openStory(Catalog.Constellation constellation, GuideReading.Story story) {
         LinearLayout article = articleLayout();
         paragraph(article, story.title, 27);
+        List<TextView> sections = new ArrayList<>();
         for (String section : story.body.split("\n\\s*\n")) {
-            paragraph(article, section, 18);
+            if (story.chapter && section.startsWith("## ")) {
+                sections.add(paragraph(article, section.substring(3), 22));
+            } else {
+                paragraph(article, section, 18);
+            }
         }
         ScrollView scroll = new ScrollView(activity);
         scroll.addView(article, new ScrollView.LayoutParams(-1, -2));
@@ -376,7 +433,13 @@ final class GuideView extends LinearLayout {
         LayoutParams player = new LayoutParams(-1, -2);
         player.setMargins(activity.dp(16), activity.dp(8), activity.dp(16), activity.dp(12));
         reading.addView(narration.control(story.recording), player);
-        show(new Page(constellation.latin, reading, scroll), true);
+        Page chapter = new Page(constellation.latin, reading, scroll);
+        if (story.chapter) {
+            chapter.chapterKey = story.recording;
+            chapter.sections = sections;
+            chapter.scrollPosition = bookmarks.getInt(story.recording, 0);
+        }
+        show(chapter, true);
     }
 
     private void tips() {
