@@ -12,7 +12,14 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
+      - name: Match the repository object format
+        run: |
+          if [[ ${#GITHUB_SHA} -eq 64 ]]; then
+            echo 'GIT_DEFAULT_HASH=sha256' >> "$GITHUB_ENV"
+          fi
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
         with:
           distribution: temurin

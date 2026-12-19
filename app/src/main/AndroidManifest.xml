@@ -5,7 +5,8 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.sensor.compass" android:required="false" />
     <application android:label="@string/app_name" android:theme="@style/AppTheme"
-        android:allowBackup="false" android:dataExtractionRules="@xml/backup_rules"
+        android:allowBackup="false" android:fullBackupContent="@xml/legacy_backup_rules"
+        android:dataExtractionRules="@xml/backup_rules"
         android:icon="@drawable/stargazer_icon" android:supportsRtl="true">
         <activity android:name=".MainActivity" android:exported="true"
             android:configChanges="orientation|screenSize">
