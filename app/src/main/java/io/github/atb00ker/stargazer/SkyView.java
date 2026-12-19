@@ -1,14 +1,12 @@
 package io.github.atb00ker.stargazer;
 
-import android.app.AlertDialog;
-import android.content.Context;
+import android.app.Dialog;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
-import android.view.WindowManager;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -19,7 +17,7 @@ import java.util.function.Consumer;
 
 /** Transparent sibling of the camera preview. Only drawn marks participate in picking. */
 final class SkyView extends View {
-    private static final int SELECTED = 0xffffca79;
+    private static final int SELECTED = Ui.ACCENT;
     private static final int MAX_LABELS = 8;
     private final Paint ink = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint lettering = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -41,7 +39,9 @@ final class SkyView extends View {
     private String selection;
     private List<String> touch;
     private float touchX, touchY;
-    private AlertDialog chooser;
+    private final MainActivity activity;
+    private Dialog chooser;
+    private Catalog catalog;
 
     private final class Mark {
         final Catalog.Star star;
@@ -83,9 +83,10 @@ final class SkyView extends View {
         String id;
     }
 
-    SkyView(Context context) {
-        super(context);
-        pointing = new Pointing(context, this::getDisplay, this::postInvalidateOnAnimation,
+    SkyView(MainActivity activity) {
+        super(activity);
+        this.activity = activity;
+        pointing = new Pointing(activity, this::getDisplay, this::postInvalidateOnAnimation,
                 message -> onStatus.accept(message));
         ink.setStyle(Paint.Style.STROKE);
         lettering.setTextSize(14 * getResources().getDisplayMetrics().scaledDensity);
@@ -95,6 +96,7 @@ final class SkyView extends View {
     }
 
     void setCatalog(Catalog catalog) {
+        this.catalog = catalog;
         names.clear();
         marks.clear();
         patterns.clear();
@@ -315,14 +317,9 @@ final class SkyView extends View {
         if (choices.size() <= 1) {
             select(choices.isEmpty() ? null : choices.get(0));
         } else {
-            String[] options = new String[choices.size()];
-            for (int index = 0; index < options.length; index++) {
-                options[index] = names.get(choices.get(index));
-            }
-            chooser = new AlertDialog.Builder(getContext()).setTitle("Identify")
-                    .setItems(options, (dialog, index) -> select(choices.get(index)))
-                    .setOnDismissListener(dialog -> chooser = null).create();
-            chooser.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            select(null);
+            chooser = SkyDetails.identify(activity, catalog, choices, this::select);
+            chooser.setOnDismissListener(dialog -> chooser = null);
             chooser.show();
         }
         return true;

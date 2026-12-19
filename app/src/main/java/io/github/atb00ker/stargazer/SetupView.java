@@ -13,6 +13,7 @@ import android.widget.TextView;
 @android.annotation.SuppressLint("ViewConstructor")
 final class SetupView extends LinearLayout {
     private final MainActivity activity;
+    private final TextView intro;
     private final TextView cameraStatus;
     private final TextView locationStatus;
     private final Button allowCamera;
@@ -47,33 +48,35 @@ final class SetupView extends LinearLayout {
         brand.addView(title, new LayoutParams(0, -2, 1));
         body.addView(brand, row(0));
 
-        TextView intro = activity.text("Set up your live sky view or explore the Field Guide without permissions.", 16);
+        intro = activity.text("", 16);
         intro.setTextColor(MainActivity.MUTED);
         intro.setLineSpacing(activity.dp(3), 1);
         body.addView(intro, row(10));
 
         cameraStatus = status();
-        LinearLayout access = section("Camera", cameraStatus);
+        LinearLayout access = section("Camera", "camera", cameraStatus);
         allowCamera = activity.button("Allow Camera", requestCamera);
         activity.styleButton(allowCamera, true);
         settings = activity.button("Camera Settings", activity::openAppSettings);
+        Ui.leading(settings, "settings");
         access.addView(allowCamera, row(12));
         access.addView(settings, row(8));
         body.addView(access, row(14));
 
         locationStatus = status();
-        LinearLayout position = section("Observing Location", locationStatus);
+        LinearLayout position = section("Observing Location", "pin", locationStatus);
         location = activity.button("Choose Location", chooseLocation);
         position.addView(location, row(12));
         body.addView(position, row(9));
 
         camera = activity.button("Open Camera", openCamera);
+        Ui.leading(camera, "camera");
         activity.styleButton(camera, true);
         addView(camera, row(6));
 
         // Keep the guide outside the scrolling area, including in landscape.
         Button guide = activity.button("Field Guide", openGuide);
-        guide.setTextColor(MainActivity.GOLD);
+        Ui.leading(guide, "book");
         LayoutParams footer = row(6);
         footer.bottomMargin = activity.dp(14);
         addView(guide, footer);
@@ -107,13 +110,15 @@ final class SetupView extends LinearLayout {
         return text;
     }
 
-    private LinearLayout section(String title, TextView status) {
+    private LinearLayout section(String title, String icon, TextView status) {
         LinearLayout panel = new LinearLayout(activity);
         panel.setOrientation(VERTICAL);
         panel.setBackground(activity.panel(MainActivity.SURFACE, 18));
         int inset = activity.dp(16);
         panel.setPadding(inset, inset, inset, inset);
-        panel.addView(heading(title, 19), row(0));
+        TextView label = heading(title, 19);
+        Ui.leading(label, icon);
+        panel.addView(label, row(0));
         panel.addView(status, row(4));
         return panel;
     }
@@ -121,20 +126,22 @@ final class SetupView extends LinearLayout {
     void render(boolean cameraGranted, String locationName, boolean cameraSettingsAvailable) {
         boolean located = !TextUtils.isEmpty(locationName);
         boolean ready = cameraGranted && located;
-        String access = cameraGranted ? "Permission granted. The camera is off until you open it."
+        intro.setText(ready ? "Your sky view is ready. Open the camera or explore the Field Guide."
+                : "The camera opens when both steps are ready. The Field Guide works without permissions.");
+        String access = cameraGranted ? "Camera access granted."
                 : cameraSettingsAvailable ? "Access denied. Try again or allow camera access in Settings."
-                : "Allow access to see the live sky. No photos are saved.";
+                : "See the sky through your camera. No photos are saved.";
         cameraStatus.setText(access);
-        cameraStatus.setTextColor(cameraGranted ? MainActivity.GOLD : MainActivity.MUTED);
+        cameraStatus.setTextColor(cameraGranted ? Ui.ACCENT : MainActivity.MUTED);
         allowCamera.setVisibility(cameraGranted ? GONE : VISIBLE);
         settings.setVisibility(!cameraGranted && cameraSettingsAvailable ? VISIBLE : GONE);
 
-        String position = located ? locationName : "Use GPS, choose a nearby city or enter coordinates to align the stars.";
+        String position = located ? locationName : "Align the stars using GPS, a nearby city or coordinates.";
         locationStatus.setText(position);
-        locationStatus.setTextColor(located ? MainActivity.GOLD : MainActivity.MUTED);
+        locationStatus.setTextColor(located ? Ui.ACCENT : MainActivity.MUTED);
         location.setText(located ? "Change Location" : "Choose Location");
         activity.styleButton(location, cameraGranted && !located);
         camera.setEnabled(ready);
-        camera.setAlpha(ready ? 1f : 0.42f);
+        camera.setAlpha(ready ? 1f : 0.56f);
     }
 }
