@@ -13,11 +13,13 @@ def adb(*arguments):
     return subprocess.check_output(["adb", "-e", *arguments], text=True, timeout=35).strip()
 
 
-def find(label, tap=False):
+def find(label, tap=False, view_class=None):
     for _ in range(5):
         adb("shell", "uiautomator", "dump", DUMP)
         tree = ET.fromstring(adb("exec-out", "cat", DUMP))
         for node in tree.iter("node"):
+            if view_class and node.get("class") != view_class:
+                continue
             if any(label.casefold() in node.get(attribute, "").casefold() for attribute in ("text", "content-desc")):
                 if tap:
                     left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
@@ -54,10 +56,10 @@ def main(apk):
     find("Field guide", tap=True)
     find("Find a constellation or star", tap=True)
     adb("shell", "input", "text", "Orion")
-    find("Orion", tap=True)
+    find("Orion", tap=True, view_class="android.widget.TextView")
     find("Line figure of Orion")
     back()
-    find("Orion")
+    find("Orion", view_class="android.widget.TextView")
     back()
     find("AR off")
     permissions = adb("shell", "dumpsys", "package", PACKAGE)
