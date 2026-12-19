@@ -46,4 +46,4 @@ The [metadata reference](https://f-droid.org/en/docs/Build_Metadata_Reference/#L
 
 - [Astronexus HYG and Stellarium Modern sky culture](catalog.md) supply the adapted star data and figures. The articles, adapted stories, and their bundled synthetic readings use [CC BY-SA 4.0](../app/src/main/assets/CC-BY-SA-4.0.txt). The narration uses the [Piper LJ Speech voice](https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/ljspeech/medium). The model and synthesizer are outside the APK.
 - [GeoNames city coordinates](cities.md) are filtered and rounded under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-- The Field Guide lists credits, links and the local full license under **Observing Tips and Sources**.
+- The Field Guide keeps observing advice separate. On the guide list, open **About Stargazer** for credits, references and local license text.

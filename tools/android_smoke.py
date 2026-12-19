@@ -1,4 +1,5 @@
 """Exercise a fresh offline install on a disposable Android emulator."""
+from pathlib import Path
 import re
 import subprocess
 import sys
@@ -102,7 +103,14 @@ def main(apk):
     adb("shell", "input", "text", "Orion")
     find("Orion", tap=True, view_class="android.widget.TextView")
     find("Line figure of Orion")
-    find("Play Story")
+    find("Stories ↓", tap=True, view_class=button)
+    story_table = Path(__file__).resolve().parents[1] / "app/src/main/assets/stories.tsv"
+    first_orion_story = next(row.split("\t")[2] for row in story_table.read_text(encoding="utf-8").splitlines()
+                             if row.startswith("Ori\t"))
+    find(first_orion_story, tap=True)
+    find("Play Story", view_class=button)
+    back()
+    find(first_orion_story)
     back()
     find("Orion", view_class="android.widget.TextView")
     back()

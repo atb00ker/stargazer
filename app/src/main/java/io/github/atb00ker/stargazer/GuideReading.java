@@ -13,6 +13,10 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -21,29 +25,33 @@ final class GuideReading {
             "(?:wiki\\.)?creativecommons\\.org(?:/[a-zA-Z_]+)?");
 
     static final class Story {
+        final String recording;
         final String title;
         final String body;
+        final String source;
+        final String address;
 
         Story(String[] fields) {
-            title = fields[1];
-            body = fields[2].replace("\\n", "\n");
+            recording = fields[0] + "-" + fields[1];
+            title = fields[2];
+            body = fields[3].replace("\\n", "\n");
+            source = fields[4];
+            address = fields[5];
         }
     }
 
-    static Story story(MainActivity activity, String id) {
+    static Map<String, List<Story>> stories(MainActivity activity) {
+        Map<String, List<Story>> entries = new LinkedHashMap<>();
         try (BufferedReader input = new BufferedReader(new InputStreamReader(
                 activity.getAssets().open("stories.tsv"), StandardCharsets.UTF_8))) {
-            String prefix = id + '\t';
             for (String line; (line = input.readLine()) != null;) {
-                if (line.startsWith(prefix)) {
-                    String[] fields = line.split("\t", -1);
-                    if (fields.length == 4) return new Story(fields);
-                }
+                String[] fields = line.split("\t", -1);
+                if (fields.length == 6) entries.computeIfAbsent(fields[0], key -> new ArrayList<>()).add(new Story(fields));
             }
         } catch (IOException ignored) {
-            // The observing entry stays available if its optional reading fails.
+            // The observing entry stays available if the optional readings cannot be opened.
         }
-        return null;
+        return entries;
     }
 
     static void external(MainActivity activity, String address) {

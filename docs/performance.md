@@ -8,7 +8,7 @@ Use a retail Moto G5 Plus XT1687 (2 GB RAM variant, stock Android 8.1/API 27, re
 
 | Measurement | Low-end target |
 | --- | --- |
-| APK / installed app including catalog and articles | ≤ 10 MiB / ≤ 25 MiB |
+| APK and installed size including the offline guide | Record both sizes for each release |
 | Median cold start to live preview, permissions already granted | ≤ 2 seconds |
 | Median AR on to aligned overlay with a saved location and reliable heading | ≤ 1 second |
 | P95 frame time during AR pan | ≤ 33 ms |
@@ -19,6 +19,8 @@ Use a retail Moto G5 Plus XT1687 (2 GB RAM variant, stock Android 8.1/API 27, re
 | Angular error against confirmed bright stars, center and edges | ≤ 5° median and ≤ 10° maximum |
 | Stationary jitter over ten seconds with reliable sensors | ≤ 1° RMS angular displacement |
 | Lag while tracking a slow pan | ≤ 150 ms |
+
+The guide includes substantial offline text and audio. Package size is recorded separately from camera startup, memory and frame timing.
 
 ## Reproduction
 
