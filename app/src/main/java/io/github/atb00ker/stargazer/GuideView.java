@@ -9,6 +9,8 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.text.Spanned;
+import android.text.method.LinkMovementMethod;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -35,6 +37,7 @@ final class GuideView extends LinearLayout {
     private static final int MUTED = 0xffb7c2d6;
     private static final int RULE = 0xff2a3851;
     private final MainActivity activity;
+    private final GuideNarration narration;
     private final Catalog catalog;
     private final Runnable close;
     private final FrameLayout content;
@@ -55,6 +58,7 @@ final class GuideView extends LinearLayout {
     GuideView(MainActivity activity, Catalog catalog, String id, Runnable close) {
         super(activity);
         this.activity = activity;
+        narration = new GuideNarration(activity);
         this.catalog = catalog;
         this.close = close;
         setOrientation(VERTICAL);
@@ -63,7 +67,7 @@ final class GuideView extends LinearLayout {
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(activity.dp(16), activity.dp(12), activity.dp(16), activity.dp(12));
         bar.addView(activity.button("Back", this::back));
-        heading = activity.text("Field guide", 24);
+        heading = activity.text("Field Guide", 24);
         heading.setTypeface(Typeface.DEFAULT_BOLD);
         if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
         heading.setPadding(activity.dp(12), 0, 0, 0);
@@ -75,7 +79,17 @@ final class GuideView extends LinearLayout {
         else openEntry(id);
     }
 
+    void pauseNarration() {
+        narration.stop();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        pauseNarration();
+        super.onDetachedFromWindow();
+    }
+
     void back() {
+        pauseNarration();
         hideKeyboard();
         if (history.isEmpty()) close.run();
         else show(history.removeLast(), false);
@@ -86,6 +100,7 @@ final class GuideView extends LinearLayout {
     }
 
     private void show(Page page, boolean remember) {
+        pauseNarration();
         if (remember && current != null) {
             if (history.size() == 24) history.removeFirst();
             history.addLast(current);
@@ -148,9 +163,11 @@ final class GuideView extends LinearLayout {
         list.setDividerHeight(Math.max(1, activity.dp(1)));
         list.setVerticalScrollBarEnabled(false);
         column.addView(list, new LayoutParams(-1, 0, 1));
-        LayoutParams footer = new LayoutParams(-1, -2);
-        footer.topMargin = activity.dp(10);
-        column.addView(activity.button("Observing tips and sources", this::tips), footer);
+        FrameLayout footer = new FrameLayout(activity);
+        footer.setPadding(0, activity.dp(12), 0, activity.dp(4));
+        footer.addView(activity.button("Observing Tips and Sources", this::tips),
+                new FrameLayout.LayoutParams(-1, -2));
+        list.addFooterView(footer, null, false);
 
         ArrayAdapter<String> labels = new ArrayAdapter<String>(activity, 0) {
             @Override public View getView(int position, View recycled, ViewGroup parent) {
@@ -162,18 +179,21 @@ final class GuideView extends LinearLayout {
         list.setAdapter(labels);
         list.setOnItemClickListener((parent, row, position, rowId) -> {
             hideKeyboard();
-            openEntry(labels.getItem(position));
+            if (position < labels.getCount()) openEntry(labels.getItem(position));
         });
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence value, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence value, int start, int before, int count) {
+                boolean browse = value.toString().trim().isEmpty();
+                if (browse && list.getFooterViewsCount() == 0) list.addFooterView(footer, null, false);
+                if (!browse && list.getFooterViewsCount() > 0) list.removeFooterView(footer);
                 filter(value.toString(), labels, summary);
                 list.setSelection(0);
             }
             @Override public void afterTextChanged(Editable value) { }
         });
         filter("", labels, summary);
-        show(new Page("Field guide", column), false);
+        show(new Page("Field Guide", column), false);
         column.requestFocus();
     }
 
@@ -260,10 +280,17 @@ final class GuideView extends LinearLayout {
             LayoutParams chart = new LayoutParams(-1, activity.dp(190));
             chart.bottomMargin = activity.dp(8);
             article.addView(diagram, chart);
+            GuideReading.Story story = GuideReading.story(activity, id);
+            if (story != null) {
+                paragraph(article, story.title, 21);
+                article.addView(narration.control(id), new LayoutParams(-1, -2));
+                paragraph(article, story.body, 17);
+                paragraph(article, "Observing Notes", 21);
+            }
             paragraph(article, catalog.entryText(activity.getAssets(), id), 17);
-            if (!constellation.notable.isEmpty()) paragraph(article, "Stars to look for", 21);
+            if (!constellation.notable.isEmpty()) paragraph(article, "Stars to Look For", 21);
             for (int hip : constellation.notable) link(article, Integer.toString(hip));
-            if (!constellation.related.isEmpty()) paragraph(article, "Nearby patterns", 21);
+            if (!constellation.related.isEmpty()) paragraph(article, "Nearby Patterns", 21);
             for (String related : constellation.related) link(article, related);
         } else {
             Catalog.Star star = catalog.starIndex.get(Integer.parseInt(id));
@@ -272,27 +299,107 @@ final class GuideView extends LinearLayout {
             paragraph(article, catalog.entryText(activity.getAssets(), id), 17);
             link(article, star.abbreviation);
         }
-        LayoutParams sources = new LayoutParams(-1, -2);
-        sources.topMargin = activity.dp(18);
-        article.addView(activity.button("Sources and credits", this::tips), sources);
         showArticle(catalog.title(id), article);
     }
 
     private void tips() {
         LinearLayout article = articleLayout();
-        paragraph(article, "Point the rear camera at the sky. Switch on AR and set an observing location. "
-                + "Keep clear of magnets and metal while the compass settles. Tap a mark or line to learn what it represents.", 17);
-        paragraph(article, "Marks predict where stars are. Clouds, daylight, light pollution and camera sensitivity can hide them. "
-                + "A bright star near the middle of the view is a good first match.", 17);
-        paragraph(article, "Sources and credits", 22);
-        paragraph(article, Catalog.readText(activity.getAssets(), "credits.txt"), 16);
-        paragraph(article, CitySearch.CREDITS, 16);
-        article.addView(activity.button("Read content license", () -> {
-            LinearLayout license = articleLayout();
-            paragraph(license, Catalog.readText(activity.getAssets(), "CC-BY-SA-4.0.txt"), 16);
-            showArticle("Content license", license);
-        }));
-        showArticle("Observing tips", article);
+        paragraph(article, "Find Your First Star", 21);
+        paragraph(article, "Point the rear camera at the sky. Turn on AR and set your observing location. "
+                + "Move away from magnets and metal, then give the compass a moment to settle.", 17);
+        paragraph(article, "Start with a bright star near the middle of the screen. "
+                + "Tap a ring to identify a star or a line to explore its constellation.", 17);
+        paragraph(article, "When Stars Are Hard to See", 21);
+        paragraph(article, "The guide predicts where stars should appear. Clouds, daylight, city lights "
+                + "and the camera’s sensitivity can hide stars even when the guide marks them.", 17);
+
+        paragraph(article, "Sources and Credits", 22);
+        paragraph(article, "The guide, stories and full license are available offline. "
+                + "Links marked ↗ open in your browser and may require internet access.", 16);
+        String credits = Catalog.readText(activity.getAssets(), "credits.txt");
+        String[] sections = credits.split("\n\n");
+        for (int step = 0; step < sections.length; step++) {
+            // Present the local license before the supporting references.
+            String section = sections[(step + sections.length - 1) % sections.length];
+            String[] lines = section.split("\n");
+            if (lines[0].equals("Additional reading")) {
+                paragraph(article, "Additional Reading", 20);
+                for (int index = 1; index + 1 < lines.length; index += 2) {
+                    external(article, lines[index], lines[index + 1]);
+                }
+            } else if (lines[0].startsWith("Both source datasets")) {
+                paragraph(article, "Content License", 20);
+                paragraph(article, lines[0].replace(" Full terms are bundled in CC-BY-SA-4.0.txt.", ""), 16);
+                resource(article, "Full License", this::license);
+                if (lines.length > 1) external(article, "Creative Commons License Summary", lines[1]);
+            } else {
+                String label = lines[0].equals("Stars and profiles") ? "Stars and Profiles" :
+                        lines[0].equals("Observing notes") ? "Observing Notes" : lines[0];
+                paragraph(article, label, 20);
+                for (int index = 1; index < lines.length; index++) {
+                    if (lines[index].startsWith("https://")) {
+                        external(article, lines[index].contains("astronexus") ?
+                                "HYG Star Database" : "Stellarium Modern Sky Culture", lines[index]);
+                    } else paragraph(article, lines[index], 16);
+                }
+            }
+        }
+        paragraph(article, "City Coordinates", 20);
+        paragraph(article, CitySearch.CREDITS.replace(" (geonames.org)", "")
+                .replace(" (creativecommons.org/licenses/by/4.0/)", ""), 16);
+        external(article, "GeoNames", "https://www.geonames.org/");
+        external(article, "Creative Commons Attribution 4.0", "https://creativecommons.org/licenses/by/4.0/");
+        paragraph(article, "App Code", 20);
+        paragraph(article, "The Stargazer app code is available under the MIT License.", 16);
+        resource(article, "App Code License", this::codeLicense);
+        paragraph(article, "Stories and Narration", 20);
+        paragraph(article, "Original adaptations of the Stellarium team’s Modern sky culture, revision c13f4e1, "
+                + "CC BY-SA 4.0. Narrated synthetically with Piper using Bryce Beattie’s LJ Speech voice, "
+                + "trained on public domain recordings.", 16);
+        external(article, "Piper LJ Speech Voice",
+                "https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/ljspeech/medium");
+        showArticle("Observing Tips", article);
+    }
+
+    private void resource(LinearLayout article, String label, Runnable action) {
+        TextView link = activity.button(label, action);
+        link.setTextColor(GOLD);
+        link.setTextSize(16);
+        link.setPaintFlags(link.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
+        link.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        link.setPadding(activity.dp(14), activity.dp(8), activity.dp(14), activity.dp(8));
+        LayoutParams params = new LayoutParams(-1, -2);
+        params.bottomMargin = activity.dp(6);
+        article.addView(link, params);
+    }
+
+    private void external(LinearLayout article, String label, String address) {
+        resource(article, label + " ↗", () -> GuideReading.external(activity, address));
+    }
+
+    private void license() {
+        LinearLayout article = articleLayout();
+        String source = Catalog.readText(activity.getAssets(), "CC-BY-SA-4.0.txt");
+        for (String clause : GuideReading.licenseParagraphs(source)) {
+            boolean heading = clause.startsWith("Section ") || clause.startsWith("Attribution-ShareAlike")
+                    || clause.startsWith("Using Creative Commons Public Licenses")
+                    || clause.startsWith("Creative Commons Attribution-ShareAlike");
+            TextView part = paragraph(article, GuideReading.licenseText(activity, clause), heading ? 20 : 16);
+            int indentation = 0;
+            while (indentation < clause.length() && clause.charAt(indentation) == ' ') indentation++;
+            part.setPadding(activity.dp(Math.min(3, indentation / 5) * 8),
+                    part.getPaddingTop(), 0, part.getPaddingBottom());
+        }
+        showArticle("Full License", article);
+    }
+
+    private void codeLicense() {
+        LinearLayout article = articleLayout();
+        String source = Catalog.readText(activity.getAssets(), "MIT.txt");
+        for (String clause : GuideReading.licenseParagraphs(source)) {
+            paragraph(article, clause.trim(), clause.equals("MIT License") ? 20 : 16);
+        }
+        showArticle("App Code License", article);
     }
 
     private void link(LinearLayout article, String id) {
@@ -321,8 +428,13 @@ final class GuideView extends LinearLayout {
         article.addView(text, new LayoutParams(-1, -2));
     }
 
-    private void paragraph(LinearLayout article, String value, int size) {
-        TextView text = activity.text(value, size);
+    private TextView paragraph(LinearLayout article, CharSequence value, int size) {
+        TextView text = activity.text("", size);
+        text.setText(value);
+        if (value instanceof Spanned) {
+            text.setLinkTextColor(GOLD);
+            text.setMovementMethod(LinkMovementMethod.getInstance());
+        }
         text.setLineSpacing(activity.dp(4), 1);
         if (size >= 20) {
             text.setTypeface(Typeface.DEFAULT_BOLD);
@@ -330,6 +442,7 @@ final class GuideView extends LinearLayout {
         }
         text.setPadding(0, activity.dp(size >= 20 ? 18 : 8), 0, activity.dp(8));
         article.addView(text, new LayoutParams(-1, -2));
+        return text;
     }
 
     private static final class Diagram extends View {

@@ -1,0 +1,7 @@
+Point your phone at the night sky and turn on AR to trace constellations over the rear camera view. Tap a star or line to see its name and open the Field Guide.
+
+Explore all 88 constellations, read or listen to their stories, and search 1,025 star profiles. The guide and narration work offline, even without camera or location access.
+
+For sky alignment, select a nearby city, enter coordinates or let the phone find your location. AR needs a rear camera and compatible orientation sensors. Marks show predicted positions. Weather, sky brightness and camera sensitivity affect what you can see.
+
+Stargazer has no internet permission. Optional external source links open in your browser.

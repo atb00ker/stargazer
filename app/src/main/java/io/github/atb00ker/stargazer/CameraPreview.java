@@ -23,7 +23,7 @@ import java.util.Collections;
 final class CameraPreview implements TextureView.SurfaceTextureListener {
     interface Listener {
         void lens(double horizontal, double vertical, int rotation);
-        void status(String message);
+        void status(String message, boolean retry);
     }
 
     private final TextureView view;
@@ -94,7 +94,7 @@ final class CameraPreview implements TextureView.SurfaceTextureListener {
 
     private void fail(String message) {
         release();
-        listener.status(message);
+        listener.status(message, true);
     }
 
     @SuppressLint("MissingPermission")
@@ -115,7 +115,7 @@ final class CameraPreview implements TextureView.SurfaceTextureListener {
                 estimateLens(info);
                 int attempt = ++generation;
                 opening = true;
-                listener.status("Opening camera…");
+                listener.status("Opening camera…", false);
                 manager.openCamera(id, new CameraDevice.StateCallback() {
                     @Override public void onOpened(CameraDevice camera) {
                         if (attempt != generation) {
@@ -205,7 +205,7 @@ final class CameraPreview implements TextureView.SurfaceTextureListener {
     private void repeat() {
         try {
             session.setRepeatingRequest(repeating, null, main);
-            listener.status("");
+            listener.status("", false);
         } catch (CameraAccessException | IllegalStateException failure) {
             fail("Preview interrupted. Tap to retry.");
         }

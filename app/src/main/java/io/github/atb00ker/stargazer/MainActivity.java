@@ -17,13 +17,11 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
-import android.text.InputType;
 import android.view.Gravity;
 import android.view.TextureView;
 import android.view.View;
 import android.view.WindowInsets;
 import android.widget.Button;
-import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -45,7 +43,10 @@ public final class MainActivity extends Activity {
     private SkyView sky;
     private CameraPreview camera;
     private Button toggle;
-    private TextView locationLabel;
+    private String locationName;
+    private LinearLayout cameraNotice;
+    private Button cameraAction;
+    private Button cameraSettings;
     private TextView cameraStatus;
     private TextView skyStatus;
     private LinearLayout card;
@@ -56,13 +57,13 @@ public final class MainActivity extends Activity {
     private boolean augment;
     private boolean cameraReady;
     private boolean havingLocation;
-    private boolean cameraAsked;
+    private boolean cameraPrompted;
+    private boolean cameraPermissionBlocked;
     private String selection;
     private DeviceLocation deviceLocation;
     private LocationPicker locationPicker;
     private boolean findingLocation;
     private boolean resumeLocation;
-    private boolean locationAsked;
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -96,50 +97,47 @@ public final class MainActivity extends Activity {
                 sky.setCameraFov(horizontal, vertical);
                 sky.setCameraRotation(rotation);
             }
-            @Override public void status(String message) {
+            @Override public void status(String message, boolean retry) {
                 cameraReady = message.isEmpty();
                 cameraStatus.setText(message);
-                cameraStatus.setVisibility(cameraReady ? View.GONE : View.VISIBLE);
+                cameraNotice.setVisibility(cameraReady ? View.GONE : View.VISIBLE);
+                cameraAction.setVisibility(retry ? View.VISIBLE : View.GONE);
+                cameraAction.setText(R.string.retry_camera);
+                cameraSettings.setVisibility(View.GONE);
                 updateOverlay();
             }
         });
 
-        LinearLayout top = new LinearLayout(this);
-        top.setOrientation(LinearLayout.VERTICAL);
-        top.setPadding(dp(16), dp(12), dp(16), 0);
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.VERTICAL);
-        header.setPadding(dp(14), dp(10), dp(14), dp(10));
-        header.setBackground(panel(0xeb0e1422, 16));
-        TextView title = text("Stargazer", 23);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        header.addView(title);
-        locationLabel = text("Choose an observing location", 13);
-        locationLabel.setTextColor(MUTED);
-        locationLabel.setMaxLines(2);
-        locationLabel.setEllipsize(TextUtils.TruncateAt.END);
-        header.addView(locationLabel);
-        top.addView(header, new LinearLayout.LayoutParams(-1, -2));
         skyStatus = text("", 14);
         skyStatus.setTextColor(PAPER);
         skyStatus.setBackground(panel(0xeb192338, 14));
         skyStatus.setPadding(dp(12), dp(9), dp(12), dp(9));
         skyStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         skyStatus.setVisibility(View.GONE);
-        LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(-1, -2);
-        statusParams.topMargin = dp(8);
-        top.addView(skyStatus, statusParams);
-        cameraScreen.addView(top, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
+        FrameLayout.LayoutParams statusParams = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
+        statusParams.setMargins(dp(16), dp(12), dp(16), 0);
+        cameraScreen.addView(skyStatus, statusParams);
 
+        cameraNotice = new LinearLayout(this);
+        cameraNotice.setOrientation(LinearLayout.VERTICAL);
+        cameraNotice.setBackground(panel(SURFACE, 16));
+        cameraNotice.setPadding(dp(16), dp(14), dp(16), dp(12));
         cameraStatus = text("Opening camera…", 16);
         cameraStatus.setGravity(Gravity.CENTER);
-        cameraStatus.setMinHeight(dp(48));
-        cameraStatus.setPadding(dp(16), dp(14), dp(16), dp(14));
-        cameraStatus.setBackground(panel(SURFACE, 16));
-        cameraStatus.setOnClickListener(view -> requestCamera(true));
+        cameraStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        cameraNotice.addView(cameraStatus, new LinearLayout.LayoutParams(-1, -2));
+        cameraAction = button(getString(R.string.allow_camera), () -> requestCamera(true));
+        styleButton(cameraAction, true);
+        cameraSettings = button("Camera Settings", this::openAppSettings);
+        for (Button action : new Button[]{cameraAction, cameraSettings}) {
+            LinearLayout.LayoutParams row = new LinearLayout.LayoutParams(-1, -2);
+            row.topMargin = dp(8);
+            cameraNotice.addView(action, row);
+            action.setVisibility(View.GONE);
+        }
         FrameLayout.LayoutParams cameraMessage = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER);
         cameraMessage.setMargins(dp(24), 0, dp(24), 0);
-        cameraScreen.addView(cameraStatus, cameraMessage);
+        cameraScreen.addView(cameraNotice, cameraMessage);
 
         LinearLayout bottom = new LinearLayout(this);
         bottom.setOrientation(LinearLayout.VERTICAL);
@@ -171,12 +169,10 @@ public final class MainActivity extends Activity {
 
         deviceLocation = new DeviceLocation(this, main);
         var prefs = getPreferences(MODE_PRIVATE);
-        cameraAsked = prefs.getBoolean("cameraAsked", false);
-        locationAsked = prefs.getBoolean("locationAsked", false);
         if (prefs.contains("latitude")) {
             setLocation(Double.longBitsToDouble(prefs.getLong("latitude", 0)),
                     Double.longBitsToDouble(prefs.getLong("longitude", 0)),
-                    prefs.getString("locationName", "Saved coordinates"));
+                    prefs.getString("locationName", "Saved Coordinates"));
         }
         new Thread(() -> {
             try {
@@ -217,10 +213,8 @@ public final class MainActivity extends Activity {
         resumed = false;
         cameraReady = false;
         camera.stop();
-        if (findingLocation && locationPicker != null) {
-            locationPicker.report("GPS search paused. Tap to try again.", false);
-        }
-        stopPositioning();
+        if (guide != null) guide.pauseNarration();
+        pauseLocationSearch();
         updateOverlay();
         super.onPause();
     }
@@ -232,25 +226,35 @@ public final class MainActivity extends Activity {
 
     private void requestCamera(boolean explicit) {
         if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            cameraPermissionBlocked = false;
             camera.start();
-        } else if (!cameraAsked || explicit && shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)) {
-            cameraAsked = true;
-            getPreferences(MODE_PRIVATE).edit().putBoolean("cameraAsked", true).apply();
+            return;
+        }
+        cameraStatus.setText(R.string.camera_required);
+        cameraNotice.setVisibility(View.VISIBLE);
+        cameraAction.setText(R.string.allow_camera);
+        cameraAction.setVisibility(View.VISIBLE);
+        cameraSettings.setVisibility(cameraPermissionBlocked ? View.VISIBLE : View.GONE);
+        if (explicit || !cameraPrompted) {
+            cameraPrompted = true;
             requestPermissions(new String[]{Manifest.permission.CAMERA}, REQUEST_CAMERA);
-        } else if (explicit) {
-            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.fromParts("package", getPackageName(), null)));
-        } else {
-            cameraStatus.setText(R.string.camera_required);
-            cameraStatus.setVisibility(View.VISIBLE);
         }
     }
 
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] grants) {
         super.onRequestPermissionsResult(request, permissions, grants);
-        if (request == REQUEST_CAMERA && resumed && guide == null && locationPicker == null) requestCamera(false);
+        if (request == REQUEST_CAMERA) {
+            cameraPermissionBlocked = grants.length > 0 && grants[0] != PackageManager.PERMISSION_GRANTED
+                    && !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA);
+            if (resumed && guide == null && locationPicker == null) requestCamera(false);
+        }
         if (request == REQUEST_LOCATION && locationPicker != null) {
-            if (resumed) useGrantedLocation();
+            if (!coarseGranted()) {
+                locationPicker.report("Location access is off. Try again or choose a nearby city.", false);
+                if (grants.length > 0 && !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_COARSE_LOCATION)) {
+                    locationPicker.offerSettings("Location Permission Settings", this::openAppSettings);
+                }
+            } else if (resumed) useGrantedLocation();
             else resumeLocation = true;
         }
     }
@@ -298,12 +302,7 @@ public final class MainActivity extends Activity {
         }
         if (coarseGranted()) {
             useGrantedLocation();
-        } else if (locationAsked
-                && !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_COARSE_LOCATION)) {
-            showLocationAccess();
         } else {
-            locationAsked = true;
-            getPreferences(MODE_PRIVATE).edit().putBoolean("locationAsked", true).apply();
             requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION,
                     Manifest.permission.ACCESS_FINE_LOCATION}, REQUEST_LOCATION);
         }
@@ -313,13 +312,9 @@ public final class MainActivity extends Activity {
         return checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
     }
 
-    private void showLocationAccess() {
-        new AlertDialog.Builder(this).setTitle("Location access")
-                .setMessage("Enable location access for Stargazer in Android Settings, or choose a city.")
-                .setPositiveButton("Open Settings", (dialog, button) ->
-                        startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                Uri.fromParts("package", getPackageName(), null))))
-                .setNegativeButton("Cancel", null).show();
+    private void openAppSettings() {
+        startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", getPackageName(), null)));
     }
 
     private void useGrantedLocation() {
@@ -329,11 +324,9 @@ public final class MainActivity extends Activity {
             return;
         }
         if (!deviceLocation.available()) {
-            new AlertDialog.Builder(this).setTitle("Turn on device location")
-                    .setMessage("Enable location in Android Settings to use GPS.")
-                    .setPositiveButton("Open Settings", (dialog, button) ->
-                            startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)))
-                    .setNegativeButton("Cancel", null).show();
+            locationPicker.report("Device location is off. Turn it on in Android Settings or choose a city.", false);
+            locationPicker.offerSettings("Device Location Settings",
+                    () -> startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)));
             return;
         }
         boolean precise = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
@@ -341,7 +334,7 @@ public final class MainActivity extends Activity {
             @Override public void found(Location location) {
                 if (locationPicker == null) return;
                 String name = precise && location.getAccuracy() < 1_000
-                        ? "Device location" : "Approximate device location";
+                        ? "Device Location" : "Approximate Device Location";
                 getPreferences(MODE_PRIVATE).edit().remove("latitude").remove("longitude")
                         .remove("locationName").apply();
                 setLocation(location.getLatitude(), location.getLongitude(), name);
@@ -355,41 +348,15 @@ public final class MainActivity extends Activity {
         });
     }
 
-    void manualLocation() {
-        LinearLayout fields = new LinearLayout(this);
-        fields.setOrientation(LinearLayout.VERTICAL);
-        fields.setPadding(dp(20), 0, dp(20), 0);
-        EditText latitude = coordinate("Latitude in degrees (south is negative)");
-        EditText longitude = coordinate("Longitude in degrees (west is negative)");
-        fields.addView(latitude);
-        fields.addView(longitude);
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Enter coordinates").setView(fields)
-                .setPositiveButton("Use location", null).setNegativeButton("Cancel", null).create();
-        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
-            double lat = parseCoordinate(latitude, 90);
-            double lon = parseCoordinate(longitude, 180);
-            if (!Double.isFinite(lat) || !Double.isFinite(lon)) return;
-            saveLocation(lat, lon, "Saved coordinates");
-            dialog.dismiss();
-        }));
-        dialog.show();
+    void pauseLocationSearch() {
+        if (findingLocation && locationPicker != null) {
+            locationPicker.report("GPS search paused. Tap to try again.", false);
+        }
+        stopPositioning();
     }
 
-    private EditText coordinate(String hint) {
-        EditText input = new EditText(this);
-        input.setHint(hint);
-        input.setSingleLine();
-        input.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL | InputType.TYPE_NUMBER_FLAG_SIGNED);
-        return input;
-    }
-
-    private static double parseCoordinate(EditText input, int maximum) {
-        try {
-            double value = Double.parseDouble(input.getText().toString().trim().replace(',', '.'));
-            if (Double.isFinite(value) && Math.abs(value) <= maximum) return value;
-        } catch (NumberFormatException ignored) { }
-        input.setError("Enter a number from −" + maximum + " to " + maximum);
-        return Double.NaN;
+    String locationName() {
+        return locationName;
     }
 
     private void stopPositioning() {
@@ -406,7 +373,7 @@ public final class MainActivity extends Activity {
 
     private void setLocation(double latitude, double longitude, String name) {
         havingLocation = true;
-        locationLabel.setText(name);
+        locationName = name;
         sky.setLocation(latitude, longitude);
         updateOverlay();
     }
