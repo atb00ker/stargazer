@@ -10,7 +10,7 @@ DUMP = "/data/local/tmp/stargazer-window.xml"
 
 
 def adb(*arguments):
-    return subprocess.check_output(["adb", *arguments], text=True, timeout=35).strip()
+    return subprocess.check_output(["adb", "-e", *arguments], text=True, timeout=35).strip()
 
 
 def find(label, tap=False):
@@ -32,6 +32,8 @@ def back():
 
 
 def main(apk):
+    if adb("shell", "getprop", "sys.boot_completed") != "1":
+        raise RuntimeError("Wait for the disposable emulator to finish booting")
     adb("shell", "svc", "wifi", "disable")
     adb("shell", "svc", "data", "disable")
     adb("install", "-r", apk)
