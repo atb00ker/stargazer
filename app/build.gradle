@@ -1,0 +1,41 @@
+plugins {
+    id 'com.android.application' version '8.9.3'
+}
+android {
+    namespace 'io.github.atb00ker.stargazer'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'io.github.atb00ker.stargazer'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+}
+def verifyOfflineManifest = tasks.register('verifyOfflineManifest') {
+    dependsOn 'processReleaseMainManifest'
+    doLast {
+        def manifests = tasks.named('processReleaseMainManifest').get().outputs.files.asFileTree.matching {
+            include '**/AndroidManifest.xml'
+        }.files
+        if (manifests.isEmpty()) {
+            throw new GradleException('Merged release manifest is missing')
+        }
+        manifests.each { manifest ->
+            if (manifest.text.contains('android.permission.INTERNET')) {
+                throw new GradleException('Stargazer must not request Internet permission')
+            }
+        }
+    }
+}
+tasks.matching { it.name in ['check', 'packageRelease'] }.configureEach {
+    dependsOn verifyOfflineManifest
+}

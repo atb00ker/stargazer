@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">Stargazer</string>
+    <string name="camera_required">Allow camera access to see the live sky. Tap to continue.</string>
+    <string name="enter_location">Enter location</string>
+    <string name="location">Location</string>
+    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#ECCF9C</item>
+        <item name="android:windowBackground">#131412</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:statusBarColor">#131412</item>
+        <item name="android:navigationBarColor">#131412</item>
+    </style>
+</resources>

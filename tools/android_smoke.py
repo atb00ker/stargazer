@@ -1,0 +1,70 @@
+"""Exercise a fresh offline install on a disposable Android emulator."""
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+
+PACKAGE = "io.github.atb00ker.stargazer"
+DUMP = "/data/local/tmp/stargazer-window.xml"
+
+
+def adb(*arguments):
+    return subprocess.check_output(["adb", *arguments], text=True, timeout=35).strip()
+
+
+def find(label, tap=False):
+    for _ in range(5):
+        adb("shell", "uiautomator", "dump", DUMP)
+        tree = ET.fromstring(adb("exec-out", "cat", DUMP))
+        for node in tree.iter("node"):
+            if any(label.casefold() in node.get(attribute, "").casefold() for attribute in ("text", "content-desc")):
+                if tap:
+                    left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
+                    adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+                return node
+        time.sleep(0.5)
+    raise AssertionError(f"Missing screen text: {label}")
+
+
+def back():
+    adb("shell", "input", "keyevent", "4")
+
+
+def main(apk):
+    adb("shell", "svc", "wifi", "disable")
+    adb("shell", "svc", "data", "disable")
+    adb("install", "-r", apk)
+    adb("shell", "pm", "clear", PACKAGE)
+    adb("shell", "pm", "grant", PACKAGE, "android.permission.CAMERA")
+    adb("shell", "input", "keyevent", "82")
+    startup = adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
+    if "Status: ok" not in startup:
+        raise AssertionError(startup)
+    print(startup)
+    find("AR off", tap=True)
+    find("Enter coordinates", tap=True)
+    find("Latitude in degrees", tap=True)
+    adb("shell", "input", "text", "40")
+    adb("shell", "input", "keyevent", "61")
+    adb("shell", "input", "text", "-74")
+    find("Use location", tap=True)
+    find("AR on", tap=True)
+    find("AR off")
+    find("Field guide", tap=True)
+    find("Find a constellation or star", tap=True)
+    adb("shell", "input", "text", "Orion")
+    find("Orion ·", tap=True)
+    find("Line figure of Orion")
+    back()
+    find("Orion ·")
+    back()
+    find("AR off")
+    permissions = adb("shell", "dumpsys", "package", PACKAGE)
+    if "android.permission.INTERNET" in permissions:
+        raise AssertionError("The installed APK requests Internet permission")
+    print("Offline launch, manual coordinates, toggle, search and article passed.")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])

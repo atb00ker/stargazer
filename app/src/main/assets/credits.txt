@@ -1,0 +1,19 @@
+Stars and profiles
+David Nash, Astronexus, HYG Star Database v4.1, based on Hipparcos, Yale Bright Star and Gliese catalogs. Selected HIP identifiers, names, constellation membership, J2000 positions and apparent visual magnitudes. Distances converted from parsecs to light-years and rounded. Small magnitudes mean brighter stars. Variables change and close pairs may blend. Historical distances can differ from modern measurements.
+https://github.com/astronexus/HYG-Database/tree/c7f7f883fe678cc7680169a50ccd7dcc49b060ce/hyg
+
+Constellations
+Stellarium team, Modern sky culture, revision c13f4e1. Adapted names and connected HIP pairs. The IAU defines sky regions. Our lines are one way to draw figures and can cross those borders.
+https://github.com/Stellarium/stellarium/tree/c13f4e136ecb612c7ba4ecf06a7f57fa1c6d50bf/skycultures/modern
+
+Observing notes
+Original Stargazer text. Figure names follow the modern Western chart tradition. Star separations and peak altitudes are calculated from the catalog. Local solar time follows the Sun and may differ from your clock. Look when dark. Haze and terrain can hide low stars.
+
+Additional reading
+International Astronomical Union, The Constellations
+https://www.iau.org/public/themes/constellations/
+NASA, Messier Catalog
+https://science.nasa.gov/mission/hubble/science/explore-the-night-sky/hubble-messier-catalog/
+
+Both source datasets and the adapted Stargazer tables and articles are licensed under Creative Commons Attribution-ShareAlike 4.0 International. Credit the creators, indicate changes and share adaptations under the same license. Full terms are bundled in CC-BY-SA-4.0.txt.
+https://creativecommons.org/licenses/by-sa/4.0/
