@@ -30,14 +30,16 @@ jobs:
         run: |
           sdk_dir="$RUNNER_TEMP/android-sdk"
           download="$RUNNER_TEMP/android-command-line-tools.zip"
-          curl --fail --silent --show-error --location --retry 2             https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip             --output "$download"
+          curl --fail --silent --show-error --location --retry 2 \
+            https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip \
+            --output "$download"
           echo "7ec965280a073311c339e571cd5de778b9975026cfcbe79f2b1cdcb1e15317ee  $download" | sha256sum --check
           unzip -q "$download" -d "$sdk_dir"
           sdkmanager="$sdk_dir/cmdline-tools/bin/sdkmanager"
           yes | "$sdkmanager" --sdk_root="$sdk_dir" --licenses > /dev/null
           "$sdkmanager" --sdk_root="$sdk_dir" 'platforms;android-35' 'build-tools;35.0.0'
           echo "ANDROID_HOME=$sdk_dir" >> "$GITHUB_ENV"
-      - run: ./gradlew --no-daemon test lint assembleDebug assembleRelease verifyOfflineManifest
+      - run: env -u ANDROID_SDK_ROOT ./gradlew --no-daemon test lint assembleDebug assembleRelease verifyOfflineManifest
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: stargazer-test-apk
