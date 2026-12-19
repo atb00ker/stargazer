@@ -1,0 +1,29 @@
+# Android field test
+
+## Reference devices
+
+Use a retail Moto G5 Plus XT1687 (2 GB RAM variant, stock Android 8.1/API 27, rear camera, accelerometer, magnetometer and gyroscope) as the low-end reference. Compare with a Pixel 6a (6 GB RAM, rear wide camera, accelerometer, magnetometer and gyroscope). Record the actual build, RAM and Camera2 field of view and sensor inventory before each run. Verify API 26 separately with an Android 8.0 emulator or physical device. API 26 keeps Android 8 devices eligible and provides a practical baseline for the platform camera and sensor APIs. Camera and compatible orientation sensors determine AR availability. The guide works without them.
+
+## Release targets
+
+| Measurement | Low-end target |
+| --- | --- |
+| APK / installed app including catalog and articles | ≤ 10 MiB / ≤ 25 MiB |
+| Median cold start to live preview, permissions already granted | ≤ 2 seconds |
+| Median AR on to aligned overlay with a saved location and reliable heading | ≤ 1 second |
+| P95 frame time during AR pan | ≤ 33 ms |
+| Tap to overlay removal | ≤ 100 ms |
+| Peak total proportional set size | ≤ 140 MiB |
+| Battery loss over 15 minutes | ≤ 5 percentage points and ≤ 2 points above camera-only |
+| P95 frame time in last minute compared with first minute | ≤ 25% increase |
+| Angular error against confirmed bright stars, center and edges | ≤ 5° median and ≤ 10° maximum |
+| Stationary jitter over ten seconds with reliable sensors | ≤ 1° RMS angular displacement |
+| Lag while tracking a slow pan | ≤ 150 ms |
+
+## Reproduction
+
+Record build SHA, Android build, hardware, ambient temperature and observing conditions. Use airplane mode, 30% fixed brightness, a saved observing location and the rear camera. Start each session with a cool, unplugged phone at similar battery charge. Force-stop between five cold launches and use frame timestamps or an external recording to time live preview and toggle response. Measure initial setup separately on a fresh install with no cached location.
+
+Run two 15-minute sessions, one with AR off and one with AR on. Repeat the same 30-second sweep and pause pattern for ten minutes, spend three minutes browsing the guide and spend two minutes back in the camera. Save Android frame timing, periodic memory, first and final thermal and battery readings, APK bytes and installed size. Alternate session order on repeat. Compare frame times from equivalent camera intervals at the start and end.
+
+Observe at least three known stars at different azimuths and elevations. Use timestamps, identifiable preview points and the effective field of view to convert marker displacement to angles. Measure stationary jitter with the phone fixed, then record lag during a slow pan against the same visible star. Repeat with compass interference and verify recovery separately. Keep observation coordinates out of public logs.
