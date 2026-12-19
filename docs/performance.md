@@ -9,7 +9,8 @@ Use a retail Moto G5 Plus XT1687 (2 GB RAM variant, stock Android 8.1/API 27, re
 | Measurement | Low-end target |
 | --- | --- |
 | APK and installed size including the offline guide | Record both sizes for each release |
-| Median cold start to live preview, permissions already granted | ≤ 2 seconds |
+| Median cold start to setup with a saved location | ≤ 2 seconds |
+| Median from Open Camera to live preview with permission granted | ≤ 2 seconds |
 | Median AR on to aligned overlay with a saved location and reliable heading | ≤ 1 second |
 | P95 frame time during AR pan | ≤ 33 ms |
 | Tap to overlay removal | ≤ 100 ms |
@@ -24,7 +25,7 @@ The guide includes substantial offline text and audio. Package size is recorded 
 
 ## Reproduction
 
-Record build SHA, Android build, hardware, ambient temperature and observing conditions. Use airplane mode, 30% fixed brightness, a saved observing location and the rear camera. Start each session with a cool, unplugged phone at similar battery charge. Force-stop between five cold launches and use frame timestamps or an external recording to time live preview and toggle response. Measure initial setup separately on a fresh install with no cached location.
+Record build SHA, Android build, hardware, ambient temperature and observing conditions. Use airplane mode, 30% fixed brightness, a saved observing location and the rear camera. Start each session with a cool, unplugged phone at similar battery charge. Force-stop between five cold launches and use frame timestamps or an external recording to time setup, then time live preview from the Open Camera tap. Capture toggle response separately. Measure initial setup separately on a fresh install with no cached location.
 
 Run two 15-minute sessions, one with AR off and one with AR on. Repeat the same 30-second sweep and pause pattern for ten minutes, spend three minutes browsing the guide and spend two minutes back in the camera. Save Android frame timing, periodic memory, first and final thermal and battery readings, APK bytes and installed size. Alternate session order on repeat. Compare frame times from equivalent camera intervals at the start and end.
 
