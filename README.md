@@ -1,0 +1,27 @@
+# Stargazer
+
+Point an Android phone at the night sky and switch on AR to trace constellation figures over the live rear camera. Tap a mark to identify it and open its field guide entry. The guide also works on its own.
+
+## First observation
+
+1. Open the camera and allow permission. Use **Field guide** to read without granting camera access.
+2. Tap **AR off** to turn on constellation marks. Use **Location** to request a GPS fix or enter signed latitude and longitude. South and west are negative. GPS can take longer without data service.
+3. Point at a recognizable bright star. If the app reports uncertain heading, step away from metal or magnets and move the phone slowly through a figure eight.
+4. Tap a star, line or label. Use **Read entry** for the full article, then **Back** to return. Tap **AR on** to clear the overlay.
+
+The phone predicts where stars are from the clock, location and sensors. Clouds, city lights and a phone camera's sensitivity can hide real stars. The [pointing notes](docs/pointing.md) explain alignment limits and recovery.
+
+The app has no internet permission. All 88 constellations, 1,025 star profiles and the credits ship in the package. Camera frames stay in the preview. A manually entered location stays in app storage. GPS fixes remain in memory.
+
+## Build and check
+
+Use JDK 17, Android SDK platform 35 and build-tools 35.0.0. Android 8.0 (API 26) is the minimum target. Live AR needs a working rear camera and orientation sensors. There are no third-party runtime libraries.
+
+```sh
+python3 tools/catalog.py
+./gradlew test lint assembleDebug assembleRelease verifyOfflineManifest
+```
+
+The debug APK is a test build. The release APK built by this workflow is unsigned and requires signing before Android will install it. The Android Actions job makes its debug test APK available as a workflow artifact. Physical validation and a distributable release are tracked separately.
+
+See the [catalog sources and content license](docs/catalog.md) and the [older-phone performance protocol](docs/performance.md). App source is MIT licensed.
