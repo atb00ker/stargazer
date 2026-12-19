@@ -39,3 +39,18 @@ def verifyOfflineManifest = tasks.register('verifyOfflineManifest') {
 tasks.matching { it.name in ['check', 'packageRelease'] }.configureEach {
     dependsOn verifyOfflineManifest
 }
+
+// Inspect the resolved release graph, including transitive dependencies.
+// The Android build plugin and test-only tools are outside this classpath.
+def verifyReleaseRuntime = tasks.register('verifyReleaseRuntime') {
+    doLast {
+        def forbidden = ['com.google.android.gms', 'com.google.android.play', 'com.google.firebase']
+        configurations.releaseRuntimeClasspath.resolvedConfiguration.resolvedArtifacts.each { artifact ->
+            String group = artifact.moduleVersion.id.group
+            if (forbidden.any { group == it || group.startsWith(it + '.') }) {
+                throw new GradleException("Forbidden runtime dependency: ${artifact.moduleVersion.id}")
+            }
+        }
+    }
+}
+verifyOfflineManifest.configure { dependsOn verifyReleaseRuntime }
