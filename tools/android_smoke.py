@@ -33,6 +33,31 @@ def back():
     adb("shell", "input", "keyevent", "4")
 
 
+def check_disabled_location(button):
+    if int(adb("shell", "getprop", "ro.build.version.sdk")) < 30:
+        return
+    old = adb("shell", "cmd", "location", "is-location-enabled")
+    if old not in {"true", "false"}:
+        raise AssertionError(f"Unexpected Android location state: {old}")
+    try:
+        adb("shell", "cmd", "location", "set-location-enabled", "false")
+        find("Choose Location", tap=True, view_class=button)
+        find("Turn On Device Location", tap=True, view_class=button)
+        for _ in range(5):
+            activities = adb("shell", "dumpsys", "activity", "activities")
+            if any("com.android.settings" in line for line in activities.splitlines()
+                   if "ResumedActivity" in line):
+                break
+            time.sleep(0.5)
+        else:
+            raise AssertionError("The system Location Settings screen did not open")
+        back()
+        find("Turn On Device Location", view_class=button)
+        find("Close", tap=True, view_class=button)
+    finally:
+        adb("shell", "cmd", "location", "set-location-enabled", old)
+
+
 def main(apk):
     if adb("shell", "getprop", "sys.boot_completed") != "1":
         raise RuntimeError("Wait for the disposable emulator to finish booting")
@@ -40,26 +65,38 @@ def main(apk):
     adb("shell", "svc", "data", "disable")
     adb("install", "-r", apk)
     adb("shell", "pm", "clear", PACKAGE)
-    adb("shell", "pm", "grant", PACKAGE, "android.permission.CAMERA")
     adb("shell", "input", "keyevent", "82")
     startup = adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
     if "Status: ok" not in startup:
         raise AssertionError(startup)
     print(startup)
-    find("AR off", tap=True)
+    button = "android.widget.Button"
+    assert find("Open Camera", view_class=button).get("enabled") == "false"
+    find("Field Guide", tap=True, view_class=button)
+    find("Find a constellation or star")
+    back()
+    check_disabled_location(button)
+    find("Choose Location", tap=True, view_class=button)
     find("Search for a city", tap=True)
     adb("shell", "input", "text", "Tokyo")
     find("Tokyo,", tap=True)
-    find("AR on")
-    find("Location", tap=True)
+    find("Tokyo,")
+    assert find("Open Camera", view_class=button).get("enabled") == "false"
+    adb("shell", "pm", "grant", PACKAGE, "android.permission.CAMERA")
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
+    assert find("Open Camera", view_class=button).get("enabled") == "true"
+    find("Open Camera", tap=True, view_class=button)
+    find("AR off")
+    find("Location", tap=True, view_class=button)
     find("Tokyo,")
     find("Enter Coordinates Manually", tap=True)
     find("Latitude")
     find("Longitude")
     find("Back", tap=True)
     find("Close", tap=True)
-    find("AR on", tap=True)
-    find("AR off")
+    find("AR off", tap=True)
+    find("AR on")
     find("Field guide", tap=True)
     find("Find a constellation or star", tap=True)
     adb("shell", "input", "text", "Orion")
@@ -69,11 +106,13 @@ def main(apk):
     back()
     find("Orion", view_class="android.widget.TextView")
     back()
-    find("AR off")
+    find("AR on")
+    back()
+    find("Open Camera", view_class=button)
     permissions = adb("shell", "dumpsys", "package", PACKAGE)
     if "android.permission.INTERNET" in permissions:
         raise AssertionError("The installed APK requests Internet permission")
-    print("Offline launch, city selection, toggle, search and article passed.")
+    print("Offline setup, camera readiness, city selection, toggle, search and article passed.")
 
 
 if __name__ == "__main__":

@@ -5,37 +5,63 @@ import android.content.Context;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.SystemClock;
+import android.provider.Settings;
 
 final class DeviceLocation {
     interface Result {
         void found(Location location);
         void status(String message, boolean waiting);
+        void settingsRequired(String message);
     }
 
+    private final Context context;
     private final LocationManager manager;
     private final Handler main;
     private LocationListener listener;
     private Runnable timeout;
 
     DeviceLocation(Context context, Handler main) {
+        this.context = context.getApplicationContext();
         manager = context.getSystemService(LocationManager.class);
         this.main = main;
     }
 
-    boolean available() {
-        if (manager == null) return false;
-        if (android.os.Build.VERSION.SDK_INT >= 28) return manager.isLocationEnabled();
-        return enabled(LocationManager.GPS_PROVIDER) || enabled(LocationManager.NETWORK_PROVIDER);
+    boolean supported() {
+        return manager != null;
+    }
+
+    @SuppressWarnings("deprecation")
+    String settingsProblem() {
+        if (!supported()) return null;
+        boolean locationEnabled = Build.VERSION.SDK_INT >= 28 ? manager.isLocationEnabled()
+                : Settings.Secure.getInt(context.getContentResolver(), Settings.Secure.LOCATION_MODE,
+                        Settings.Secure.LOCATION_MODE_OFF) != Settings.Secure.LOCATION_MODE_OFF;
+        if (!locationEnabled) return "Device location is off. Turn it on in Android Settings to use GPS.";
+        try {
+            if (manager.getAllProviders().contains(LocationManager.GPS_PROVIDER)
+                    && !manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                return "GPS is off. Enable it in Android Location Settings.";
+            }
+        } catch (IllegalArgumentException | SecurityException ignored) {
+            // Some providers cannot be inspected before app access is granted.
+        }
+        return null;
     }
 
     @SuppressLint("MissingPermission")
     void start(boolean precise, Result result) {
         stop();
-        if (!available()) {
-            result.status("Location is turned off. Enable it in Settings or choose a city.", false);
+        if (!supported()) {
+            result.status("Device location is unavailable. Choose a nearby city.", false);
+            return;
+        }
+        String settingsProblem = settingsProblem();
+        if (settingsProblem != null) {
+            result.settingsRequired(settingsProblem);
             return;
         }
         // Read fixes Android already has. Only the GPS provider is actively requested.
@@ -70,7 +96,7 @@ final class DeviceLocation {
             @Override public void onProviderDisabled(String provider) {
                 if (listener == this && LocationManager.GPS_PROVIDER.equals(provider)) {
                     stop();
-                    result.status("GPS was turned off. Enable it in Settings or choose a city.", false);
+                    result.settingsRequired("GPS was turned off. Turn it on in Android Settings or choose a city.");
                 }
             }
             @Override public void onProviderEnabled(String provider) { }
@@ -80,10 +106,12 @@ final class DeviceLocation {
             manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1_000, 0, listener, main.getLooper());
         } catch (IllegalArgumentException | SecurityException failure) {
             stop();
-            result.status("GPS could not start. Check location access or choose a city.", false);
+            String problem = settingsProblem();
+            if (problem != null) result.settingsRequired(problem);
+            else result.status("GPS could not start. Check location access or choose a city.", false);
             return;
         }
-        result.status("Looking for satellites… Try a clear view of the sky. You can choose a city while you wait.", true);
+        result.status("GPS can take a minute. Try a clear view of the sky, or choose a city while you wait.", true);
         timeout = () -> {
             stop();
             result.status("GPS is taking longer than usual. Try again outside or choose a nearby city.", false);

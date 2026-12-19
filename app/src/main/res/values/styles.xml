@@ -1,12 +1,13 @@
 <resources>
     <string name="app_name">Stargazer</string>
-    <string name="camera_required">Allow camera access to see the live sky. The Field Guide is available without it.</string>
-    <string name="allow_camera">Allow Camera</string>
     <string name="retry_camera">Retry Camera</string>
     <string name="play_story">Play Story</string>
     <string name="loading_story">Loading Story…</string>
     <string name="resume_story">Resume Story</string>
     <string name="pause_story">Pause Story</string>
+    <string name="stop_gps_search">Stop GPS Search</string>
+    <string name="use_device_location">Use Device Location</string>
+    <string name="enable_device_location">Turn On Device Location</string>
     <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:colorAccent">#F5CC88</item>

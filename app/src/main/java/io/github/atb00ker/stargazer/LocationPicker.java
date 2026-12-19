@@ -1,6 +1,7 @@
 package io.github.atb00ker.stargazer;
 
 import android.app.Dialog;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
@@ -21,6 +22,7 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -35,6 +37,7 @@ final class LocationPicker extends Dialog {
     private ScrollView coordinates;
     private Button device;
     private Button settings;
+    private LinearLayout finding;
     private TextView status;
     private TextView empty;
     private EditText search;
@@ -65,6 +68,20 @@ final class LocationPicker extends Dialog {
         device = activity.button("Use Device Location", activity::requestDevicePosition);
         activity.styleButton(device, true);
         places.addView(device, fullWidth(14, 0));
+        finding = new LinearLayout(activity);
+        finding.setGravity(Gravity.CENTER_VERTICAL);
+        finding.setVisibility(View.GONE);
+        ProgressBar spinner = new ProgressBar(activity, null, android.R.attr.progressBarStyleSmall);
+        spinner.setIndeterminateTintList(ColorStateList.valueOf(MainActivity.GOLD));
+        spinner.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        finding.addView(spinner, new LinearLayout.LayoutParams(activity.dp(22), activity.dp(22)));
+        TextView findingTitle = activity.text("Finding Location…", 16);
+        findingTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        findingTitle.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        LinearLayout.LayoutParams findingText = new LinearLayout.LayoutParams(-2, -2);
+        findingText.setMarginStart(activity.dp(10));
+        finding.addView(findingTitle, findingText);
+        places.addView(finding, fullWidth(12, 0));
         status = activity.text("Find your position with GPS or choose a nearby city from the offline list.", 14);
         status.setTextColor(MainActivity.MUTED);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -245,8 +262,16 @@ final class LocationPicker extends Dialog {
 
     void report(String message, boolean waiting) {
         status.setText(message);
+        finding.setVisibility(waiting ? View.VISIBLE : View.GONE);
         settings.setVisibility(View.GONE);
-        device.setText(waiting ? "Stop GPS Search" : "Use Device Location");
+        device.setText(waiting ? R.string.stop_gps_search : R.string.use_device_location);
+        device.setOnClickListener(view -> activity.requestDevicePosition());
+    }
+
+    void requireDeviceSettings(String message, Runnable action) {
+        report(message + " You can also select a city below.", false);
+        device.setText(R.string.enable_device_location);
+        device.setOnClickListener(view -> action.run());
     }
 
     void offerSettings(String label, Runnable action) {

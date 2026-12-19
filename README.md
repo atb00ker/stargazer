@@ -4,10 +4,10 @@ Point an Android phone at the night sky and switch on AR to trace constellation 
 
 ## First observation
 
-1. Open the camera and allow permission. Use **Field Guide** to read without granting camera access.
-2. Tap **AR off** to turn on constellation marks. Use **Location** to get a position from the phone or search for a nearby city from the bundled list. If the phone is still looking for satellites, you can pick a city while you wait. Manual coordinates are available in the location screen.
-3. Point at a recognizable bright star. If the app reports uncertain heading, step away from metal or magnets and move the phone slowly through a figure eight.
-4. Tap a star, line or label. Use **Read Entry** for the full article, then **Back** to return. Tap **AR on** to clear the overlay.
+1. On the setup screen, allow camera access and choose an observing location. **Field Guide** is available from the start, without permissions.
+2. Choose a city, enter coordinates, or select **Use Device Location**. If location is off, use **Turn On Device Location** to open Android Settings. Return to Stargazer to continue. **Finding Location…** stays visible while GPS searches.
+3. When both setup checks are ready, select **Open Camera** and turn on AR. Point at a recognizable bright star. If the app reports uncertain heading, step away from metal or magnets and move the phone slowly through a figure eight.
+4. Tap a star, line or label. Use **Read Entry** for the full article, then **Back** to return. Tap **AR On** to clear the overlay.
 
 The phone predicts where stars are from the clock, location and sensors. Clouds, city lights and a phone camera's sensitivity can hide real stars. The [pointing notes](docs/pointing.md) explain alignment limits and recovery.
 
