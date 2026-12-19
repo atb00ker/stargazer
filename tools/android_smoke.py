@@ -8,6 +8,11 @@ import xml.etree.ElementTree as ET
 
 PACKAGE = "io.github.atb00ker.stargazer"
 DUMP = "/data/local/tmp/stargazer-window.xml"
+ACTIVITY = PACKAGE + "/.MainActivity"
+
+
+def bounds(node):
+    return tuple(map(int, re.findall(r"\d+", node.get("bounds"))))
 
 
 def adb(*arguments):
@@ -23,7 +28,7 @@ def find(label, tap=False, view_class=None):
                 continue
             if any(label.casefold() in node.get(attribute, "").casefold() for attribute in ("text", "content-desc")):
                 if tap:
-                    left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
+                    left, top, right, bottom = bounds(node)
                     adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
                 return node
         time.sleep(0.5)
@@ -32,6 +37,36 @@ def find(label, tap=False, view_class=None):
 
 def back():
     adb("shell", "input", "keyevent", "4")
+
+
+def timestamp(label):
+    minutes, seconds = find(label).get("text").split(":")
+    return int(minutes) * 60 + int(seconds)
+
+
+def seek_position(slider, fraction):
+    left, top, right, bottom = bounds(slider)
+    return str(round(left + fraction * (right - left))), str((top + bottom) // 2)
+
+
+def check_narration(button):
+    play = find("Play Story", view_class=button)
+    slider = find("Narration Position", view_class="android.widget.SeekBar")
+    assert slider.get("enabled") == "true"
+    assert not play.get("text"), "Playback should use an accessible icon"
+    assert abs(sum(bounds(play)[::2]) - sum(bounds(slider)[::2])) <= 4, "Playback is off center"
+    duration = timestamp("Recording Duration")
+    assert duration > 60
+    adb("shell", "input", "tap", *seek_position(slider, 0.26))
+    assert 0.17 < timestamp("Elapsed Time") / duration < 0.36
+    find("Play Story", tap=True, view_class=button)
+    find("Pause Story", view_class=button)
+    adb("shell", "input", "swipe", *seek_position(slider, 0.27), *seek_position(slider, 0.53), "600")
+    assert 0.44 < timestamp("Elapsed Time") / duration < 0.65
+    find("Pause Story", tap=True, view_class=button)
+    find("Resume Story", view_class=button)
+    adb("shell", "input", "swipe", *seek_position(slider, 0.54), *seek_position(slider, 0.74), "600")
+    assert 0.65 < timestamp("Elapsed Time") / duration < 0.84
 
 
 def check_disabled_location(button):
@@ -59,20 +94,38 @@ def check_disabled_location(button):
         adb("shell", "cmd", "location", "set-location-enabled", old)
 
 
+def check_gps_handoff(button):
+    if int(adb("shell", "getprop", "ro.build.version.sdk")) < 30:
+        return
+    old = adb("shell", "cmd", "location", "is-location-enabled")
+    try:
+        adb("shell", "cmd", "location", "set-location-enabled", "true")
+        adb("shell", "pm", "clear", PACKAGE)
+        for permission in ("CAMERA", "ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION"):
+            adb("shell", "pm", "grant", PACKAGE, "android.permission." + permission)
+        adb("shell", "am", "start", "-W", "-n", ACTIVITY)
+        find("Choose Location", tap=True, view_class=button)
+        find("Use Device Location", tap=True, view_class=button)
+        adb("emu", "geo", "fix", "-0.1276", "51.5072")
+        find("AR Off")
+    finally:
+        adb("shell", "cmd", "location", "set-location-enabled", old)
+
+
 def main(apk):
     if adb("shell", "getprop", "sys.boot_completed") != "1":
         raise RuntimeError("Wait for the disposable emulator to finish booting")
     adb("shell", "svc", "wifi", "disable")
     adb("shell", "svc", "data", "disable")
-    adb("install", "-r", apk)
+    adb("install", "--no-streaming", "-r", apk)
     adb("shell", "pm", "clear", PACKAGE)
     adb("shell", "input", "keyevent", "82")
-    startup = adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
+    startup = adb("shell", "am", "start", "-W", "-n", ACTIVITY)
     if "Status: ok" not in startup:
         raise AssertionError(startup)
     print(startup)
     button = "android.widget.Button"
-    assert find("Open Camera", view_class=button).get("enabled") == "false"
+    find("Allow Camera", view_class=button)
     find("Field Guide", tap=True, view_class=button)
     find("Find a constellation or star")
     back()
@@ -82,12 +135,11 @@ def main(apk):
     adb("shell", "input", "text", "Tokyo")
     find("Tokyo,", tap=True)
     find("Tokyo,")
-    assert find("Open Camera", view_class=button).get("enabled") == "false"
-    adb("shell", "pm", "grant", PACKAGE, "android.permission.CAMERA")
-    adb("shell", "am", "force-stop", PACKAGE)
-    adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
-    assert find("Open Camera", view_class=button).get("enabled") == "true"
-    find("Open Camera", tap=True, view_class=button)
+    find("Allow Camera", tap=True, view_class=button)
+    if int(adb("shell", "getprop", "ro.build.version.sdk")) >= 29:
+        find("While using the app", tap=True)
+    else:
+        find("Allow", tap=True, view_class=button)
     find("AR off")
     find("Location", tap=True, view_class=button)
     find("Tokyo,")
@@ -110,9 +162,7 @@ def main(apk):
     title = chapter[2]
     sections = [part[3:] for part in chapter[3].split(r"\n\n") if part.startswith("## ")]
     find(title, tap=True)
-    find("Play Story", tap=True, view_class=button)
-    find("Pause Story", tap=True, view_class=button)
-    find("Resume Story", view_class=button)
+    check_narration(button)
     find("Contents", tap=True, view_class=button)
     find(sections[-2], tap=True)
     find(sections[-2])
@@ -127,10 +177,14 @@ def main(apk):
     find("AR on")
     back()
     find("Open Camera", view_class=button)
+    adb("shell", "input", "keyevent", "3")
+    adb("shell", "am", "start", "-W", "-n", ACTIVITY)
+    find("Open Camera", view_class=button)
     permissions = adb("shell", "dumpsys", "package", PACKAGE)
     if "android.permission.INTERNET" in permissions:
         raise AssertionError("The installed APK requests Internet permission")
-    print("Offline setup, camera readiness, city selection, toggle, search and article passed.")
+    check_gps_handoff(button)
+    print("Offline setup, automatic camera entry, guide navigation and narration scrubbing passed.")
 
 
 if __name__ == "__main__":

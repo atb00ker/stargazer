@@ -2,17 +2,13 @@ package io.github.atb00ker.stargazer;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.location.Location;
-import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
-import android.text.TextUtils;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -32,11 +28,10 @@ import java.io.IOException;
 public final class MainActivity extends Activity {
     private static final int REQUEST_CAMERA = 1;
     private static final int REQUEST_LOCATION = 2;
-    static final int INK = 0xff0e1422;
-    static final int SURFACE = 0xff192338;
-    static final int PAPER = 0xfff2efe8;
-    static final int MUTED = 0xffb7c2d6;
-    static final int GOLD = 0xfff5cc88;
+    static final int INK = 0xff0b1220;
+    static final int SURFACE = 0xff162338;
+    static final int PAPER = 0xfff3f7ff;
+    static final int MUTED = 0xffb1c2da;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private FrameLayout root;
@@ -59,6 +54,7 @@ public final class MainActivity extends Activity {
     private boolean cameraReady;
     private boolean havingLocation;
     private boolean cameraMode;
+    private boolean stayOnSetup;
     private boolean cameraPermissionBlocked;
     private String selection;
     private DeviceLocation deviceLocation;
@@ -68,6 +64,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
+        stayOnSetup = saved != null && saved.getBoolean("stayOnSetup");
         root = new FrameLayout(this);
         root.setBackgroundColor(INK);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
@@ -109,8 +106,8 @@ public final class MainActivity extends Activity {
         });
 
         skyStatus = text("", 14);
-        skyStatus.setTextColor(PAPER);
-        skyStatus.setBackground(panel(0xeb192338, 14));
+        Ui.leading(skyStatus, "compass");
+        skyStatus.setBackground(panel(0xeb162338, 14));
         skyStatus.setPadding(dp(12), dp(9), dp(12), dp(9));
         skyStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         skyStatus.setVisibility(View.GONE);
@@ -128,6 +125,7 @@ public final class MainActivity extends Activity {
         cameraNotice.addView(cameraStatus, new LinearLayout.LayoutParams(-1, -2));
         cameraAction = button(getString(R.string.retry_camera), this::resumeCameraIfReady);
         styleButton(cameraAction, true);
+        Ui.leading(cameraAction, "camera");
         LinearLayout.LayoutParams retryRow = new LinearLayout.LayoutParams(-1, -2);
         retryRow.topMargin = dp(8);
         cameraNotice.addView(cameraAction, retryRow);
@@ -142,7 +140,7 @@ public final class MainActivity extends Activity {
         card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(panel(SURFACE, 20));
-        card.setPadding(dp(16), dp(14), dp(16), dp(10));
+        card.setPadding(dp(16), dp(14), dp(16), dp(14));
         card.setVisibility(View.GONE);
         LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(-1, -2);
         cardParams.bottomMargin = dp(8);
@@ -151,16 +149,16 @@ public final class MainActivity extends Activity {
         LinearLayout controls = new LinearLayout(this);
         controls.setBaselineAligned(false);
         controls.setPadding(dp(6), dp(6), dp(6), dp(6));
-        controls.setBackground(panel(0xf2192338, 20));
+        controls.setBackground(panel(0xf2162338, 20));
         toggle = button("AR Off", () -> {
             augment = !augment;
             clearCard();
             updateOverlay();
             if (augment && !havingLocation) chooseLocation();
         });
-        addControl(controls, toggle, 0);
-        addControl(controls, button("Location", this::chooseLocation), 5);
-        addControl(controls, button("Field Guide", () -> showGuide(null)), 5);
+        addControl(controls, toggle, "constellation", 0);
+        addControl(controls, button("Location", this::chooseLocation), "pin", 5);
+        addControl(controls, button("Field Guide", () -> showGuide(null)), "book", 5);
         bottom.addView(controls, new LinearLayout.LayoutParams(-1, -2));
         cameraScreen.addView(bottom, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
 
@@ -204,11 +202,17 @@ public final class MainActivity extends Activity {
         super.onResume();
         resumed = true;
         refreshSetup();
-        resumeCameraIfReady();
         if (resumeLocation) {
             resumeLocation = false;
             requestDevicePosition();
         }
+        resumeCameraIfReady();
+        advanceSetupIfReady();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putBoolean("stayOnSetup", stayOnSetup);
     }
 
     @Override protected void onPause() {
@@ -244,11 +248,19 @@ public final class MainActivity extends Activity {
         setup.render(granted, locationName, cameraPermissionBlocked);
     }
 
+    private void advanceSetupIfReady() {
+        if (resumed && !isFinishing() && !cameraMode && !stayOnSetup
+                && guide == null && locationPicker == null && cameraGranted() && havingLocation) {
+            openCamera();
+        }
+    }
+
     private void openCamera() {
         if (!cameraGranted() || !havingLocation) {
             refreshSetup();
             return;
         }
+        stayOnSetup = false;
         cameraMode = true;
         setup.setVisibility(View.GONE);
         cameraScreen.setVisibility(View.VISIBLE);
@@ -279,6 +291,7 @@ public final class MainActivity extends Activity {
             cameraPermissionBlocked = grants.length > 0 && grants[0] != PackageManager.PERMISSION_GRANTED
                     && !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA);
             refreshSetup();
+            advanceSetupIfReady();
         }
         if (request == REQUEST_LOCATION && locationPicker != null) {
             if (!coarseGranted()) {
@@ -323,6 +336,7 @@ public final class MainActivity extends Activity {
             updateOverlay();
             refreshSetup();
             resumeCameraIfReady();
+            advanceSetupIfReady();
         });
         locationPicker.show();
         String problem = deviceLocation.settingsProblem();
@@ -449,38 +463,17 @@ public final class MainActivity extends Activity {
         selection = id;
         sky.setSelection(id);
         card.removeAllViews();
-        TextView heading = text(catalog.title(id), 22);
-        if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
-        card.addView(heading);
-        Catalog.Constellation constellation = catalog.constellationIndex.get(id);
-        String summary;
-        if (constellation != null) {
-            summary = constellation.name + " · " + constellation.abbreviation;
-        } else {
-            Catalog.Star star = catalog.starIndex.get(Integer.parseInt(id));
-            summary = "HIP " + star.hip + " · " + catalog.constellationIndex.get(star.abbreviation).latin;
-        }
-        TextView detail = text(summary, 15);
-        detail.setTextColor(MUTED);
-        card.addView(detail);
-        String entry = catalog.entryText(getAssets(), id);
-        int end = entry.indexOf(". ");
-        if (end < 0) end = entry.indexOf('\n');
-        if (end > 0) {
-            TextView excerpt = text(entry.substring(0, end + 1).trim(), 15);
-            excerpt.setPadding(0, dp(8), 0, dp(6));
-            excerpt.setMaxLines(3);
-            excerpt.setEllipsize(TextUtils.TruncateAt.END);
-            card.addView(excerpt);
-        }
-        LinearLayout actions = new LinearLayout(this);
+        LinearLayout heading = SkyDetails.heading(this, catalog, id);
+        heading.addView(Ui.iconButton(this, "close", "Dismiss", this::clearCard));
+        card.addView(heading, new LinearLayout.LayoutParams(-1, -2));
         Button read = button("Read Entry", () -> showGuide(id));
+        Ui.leading(read, "book");
         styleButton(read, true);
-        addControl(actions, read, 0);
-        addControl(actions, button("Dismiss", this::clearCard), 6);
-        card.addView(actions);
+        LinearLayout.LayoutParams row = new LinearLayout.LayoutParams(-1, -2);
+        row.topMargin = dp(12);
+        card.addView(read, row);
         card.setVisibility(View.VISIBLE);
-        card.announceForAccessibility(heading.getText());
+        card.announceForAccessibility(catalog.title(id));
     }
 
     private void clearCard() {
@@ -491,8 +484,10 @@ public final class MainActivity extends Activity {
 
     private void showGuide(String id) {
         if (catalog == null) {
-            new AlertDialog.Builder(this).setMessage(catalogFailed ? "The bundled field guide could not be opened."
-                    : "The field guide is opening.").setPositiveButton("OK", null).show();
+            TextView status = text(catalogFailed ? "The bundled Field Guide could not be opened."
+                    : "The Field Guide is opening. Try again in a moment.", 16);
+            status.setTextColor(MUTED);
+            Ui.sheet(this, "Field Guide", status).show();
             return;
         }
         stopPositioning();
@@ -514,13 +509,17 @@ public final class MainActivity extends Activity {
         else {
             setup.setVisibility(View.VISIBLE);
             refreshSetup();
+            advanceSetupIfReady();
         }
     }
 
     @Override public void onBackPressed() {
         if (guide != null) guide.back();
         else if (selection != null) clearCard();
-        else if (cameraMode) returnToSetup();
+        else if (cameraMode) {
+            stayOnSetup = true;
+            returnToSetup();
+        }
         else super.onBackPressed();
     }
 
@@ -541,11 +540,11 @@ public final class MainActivity extends Activity {
         Button button = new Button(this);
         button.setText(label);
         button.setAllCaps(false);
-        button.setTextSize(14);
+        button.setTextSize(15);
         button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         button.setLetterSpacing(0);
         button.setGravity(Gravity.CENTER);
-        button.setPadding(dp(7), dp(6), dp(7), dp(6));
+        button.setPadding(dp(14), dp(9), dp(14), dp(9));
         button.setMinWidth(dp(48));
         button.setMinimumWidth(dp(48));
         styleButton(button, false);
@@ -563,12 +562,14 @@ public final class MainActivity extends Activity {
     }
 
     void styleButton(Button button, boolean primary) {
-        button.setTextColor(primary ? INK : PAPER);
-        GradientDrawable surface = panel(primary ? GOLD : 0xff27344c, 13);
-        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x447e8ba0), surface, null));
+        Ui.style(this, button, primary);
     }
 
-    private void addControl(LinearLayout row, Button button, int gap) {
+    private void addControl(LinearLayout row, Button button, String icon, int gap) {
+        button.setTextSize(13);
+        button.setPadding(dp(3), dp(7), dp(3), dp(7));
+        button.setCompoundDrawables(null, Ui.icon(this, icon, PAPER, 21), null, null);
+        button.setCompoundDrawablePadding(dp(3));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -1, 1);
         params.setMarginStart(dp(gap));
         row.addView(button, params);

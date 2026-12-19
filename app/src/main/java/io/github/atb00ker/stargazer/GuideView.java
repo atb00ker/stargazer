@@ -1,5 +1,12 @@
 package io.github.atb00ker.stargazer;
 
+import static io.github.atb00ker.stargazer.MainActivity.INK;
+import static io.github.atb00ker.stargazer.MainActivity.MUTED;
+import static io.github.atb00ker.stargazer.MainActivity.SURFACE;
+import static io.github.atb00ker.stargazer.Ui.ACCENT;
+import static io.github.atb00ker.stargazer.Ui.RULE;
+
+import android.app.Dialog;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
@@ -7,7 +14,6 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
-import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.text.Editable;
@@ -26,7 +32,7 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ListView;
-import android.widget.PopupMenu;
+import android.widget.ImageView;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -40,11 +46,6 @@ import java.util.Map;
 
 @android.annotation.SuppressLint("ViewConstructor") // Programmatic screen with required host and catalog.
 final class GuideView extends LinearLayout {
-    private static final int INK = 0xff0e1422;
-    private static final int SURFACE = 0xff192338;
-    private static final int GOLD = 0xfff5cc88;
-    private static final int MUTED = 0xffb7c2d6;
-    private static final int RULE = 0xff2a3851;
     private final MainActivity activity;
     private final GuideNarration narration;
     private final Catalog catalog;
@@ -87,14 +88,14 @@ final class GuideView extends LinearLayout {
         setBackgroundColor(INK);
         LinearLayout bar = new LinearLayout(activity);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(activity.dp(16), activity.dp(12), activity.dp(16), activity.dp(12));
-        bar.addView(activity.button("Back", this::back));
+        bar.setPadding(activity.dp(20), activity.dp(12), activity.dp(20), activity.dp(12));
+        bar.addView(Ui.iconButton(activity, "back", "Back", this::back));
         heading = activity.text("Field Guide", 24);
         heading.setTypeface(Typeface.DEFAULT_BOLD);
         if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
-        heading.setPadding(activity.dp(12), 0, 0, 0);
+        heading.setPadding(activity.dp(14), 0, activity.dp(8), 0);
         bar.addView(heading, new LayoutParams(0, -2, 1));
-        contents = activity.button("Contents", this::showContents);
+        contents = Ui.iconButton(activity, "contents", "Contents", this::showContents);
         contents.setVisibility(View.GONE);
         bar.addView(contents, new LayoutParams(-2, -2));
         addView(bar, new LayoutParams(-1, -2));
@@ -105,7 +106,7 @@ final class GuideView extends LinearLayout {
     }
 
     void pauseNarration() {
-        narration.stop();
+        narration.pause();
         if (current == null || current.chapterKey == null || !current.scroller.isLaidOut()) return;
         int position = current.scroller.getScrollY();
         if (bookmarks.getInt(current.chapterKey, -1) != position) {
@@ -116,14 +117,40 @@ final class GuideView extends LinearLayout {
     private void showContents() {
         Page page = current;
         if (page == null || page.sections.isEmpty()) return;
-        PopupMenu menu = new PopupMenu(activity, contents);
-        for (TextView section : page.sections) {
-            menu.getMenu().add(section.getText()).setOnMenuItemClickListener(item -> {
-                if (current == page) page.scroller.smoothScrollTo(0, section.getTop());
-                return true;
+        LinearLayout rows = new LinearLayout(activity);
+        rows.setOrientation(VERTICAL);
+        ScrollView scroll = new ScrollView(activity);
+        scroll.addView(rows);
+        Dialog sheet = Ui.sheet(activity, "Contents", scroll);
+        int selected = 0;
+        for (int index = 0; index < page.sections.size(); index++) {
+            TextView section = page.sections.get(index);
+            if (section.getTop() <= page.scroller.getScrollY() + activity.dp(20)) selected = index;
+            Button target = activity.button(section.getText().toString(), () -> {
+                sheet.dismiss();
+                if (current != page) return;
+                page.scroller.scrollTo(0, section.getTop());
+                section.announceForAccessibility(section.getText());
             });
+            target.setTextSize(16);
+            target.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            target.setPadding(activity.dp(14), activity.dp(10), activity.dp(14), activity.dp(10));
+            LayoutParams item = new LayoutParams(-1, -2);
+            item.topMargin = activity.dp(6);
+            rows.addView(target, item);
         }
-        menu.show();
+        Button currentSection = (Button) rows.getChildAt(selected);
+        currentSection.setSelected(true);
+        currentSection.setTextColor(ACCENT);
+        Ui.leading(currentSection, "book");
+        sheet.show();
+        scroll.post(() -> scroll.scrollTo(0, Math.max(0, currentSection.getTop() - scroll.getHeight() / 2)));
+    }
+
+    @Override protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
+        super.onSizeChanged(width, height, oldWidth, oldHeight);
+        int edge = Math.max(0, (width - activity.dp(720)) / 2);
+        setPadding(edge, 0, edge, 0);
     }
 
     @Override protected void onDetachedFromWindow() {
@@ -170,36 +197,35 @@ final class GuideView extends LinearLayout {
     private void browse() {
         LinearLayout column = new LinearLayout(activity);
         column.setOrientation(VERTICAL);
-        column.setPadding(activity.dp(16), 0, activity.dp(16), activity.dp(12));
+        column.setPadding(activity.dp(20), 0, activity.dp(20), 0);
         column.setFocusableInTouchMode(true);
 
         EditText search = new EditText(activity);
         search.setHint("Find a constellation or star");
         search.setSingleLine();
-        search.setTextColor(0xfff2efe8);
-        search.setHintTextColor(MUTED);
-        search.setTextSize(16);
+        Ui.input(search);
         search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         search.setOnEditorActionListener((view, action, event) -> {
             if (action != EditorInfo.IME_ACTION_SEARCH) return false;
             hideKeyboard();
             return true;
         });
-        Drawable icon = activity.getDrawable(android.R.drawable.ic_menu_search).mutate();
-        icon.setTint(MUTED);
-        icon.setBounds(0, 0, activity.dp(22), activity.dp(22));
-        search.setCompoundDrawablesRelative(icon, null, null, null);
-        search.setCompoundDrawablePadding(activity.dp(10));
-        search.setBackground(surface(14));
-        search.setPadding(activity.dp(14), activity.dp(10), activity.dp(14), activity.dp(10));
-        search.setMinHeight(activity.dp(52));
-        column.addView(search, new LayoutParams(-1, -2));
+        Ui.leading(search, "search");
+        LinearLayout searchRow = new LinearLayout(activity);
+        searchRow.setGravity(Gravity.CENTER_VERTICAL);
+        searchRow.addView(search, new LayoutParams(0, -2, 1));
+        Button clear = Ui.iconButton(activity, "close", "Clear Search", () -> search.setText(""));
+        LayoutParams clearParams = new LayoutParams(-2, -2);
+        clearParams.setMarginStart(activity.dp(6));
+        clear.setVisibility(GONE);
+        searchRow.addView(clear, clearParams);
+        column.addView(searchRow, new LayoutParams(-1, -2));
 
         TextView summary = activity.text("", 14);
-        summary.setTextColor(GOLD);
-        summary.setPadding(0, activity.dp(14), 0, activity.dp(6));
+        summary.setTextColor(MUTED);
+        summary.setPadding(0, activity.dp(16), 0, activity.dp(6));
+        summary.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
         column.addView(summary, new LayoutParams(-1, -2));
-
         TextView empty = activity.text("Try another name, abbreviation or HIP number.", 16);
         empty.setGravity(Gravity.CENTER);
         empty.setTextColor(MUTED);
@@ -213,12 +239,9 @@ final class GuideView extends LinearLayout {
         column.addView(list, new LayoutParams(-1, 0, 1));
         LinearLayout footer = new LinearLayout(activity);
         footer.setOrientation(VERTICAL);
-        footer.setPadding(0, activity.dp(12), 0, activity.dp(4));
-        footer.addView(activity.button("Observing Tips", this::tips), new LayoutParams(-1, -2));
-        TextView about = activity.button("About Stargazer", this::about);
-        about.setBackground(new RippleDrawable(ColorStateList.valueOf(0x447e8ba0), null, surface(12)));
-        about.setTextColor(MUTED);
-        footer.addView(about, new LayoutParams(-1, -2));
+        footer.setPadding(0, activity.dp(12), 0, activity.dp(12));
+        resource(footer, "Observing Tips", this::tips);
+        resource(footer, "About Stargazer", this::about);
         list.addFooterView(footer, null, false);
 
         ArrayAdapter<String> labels = new ArrayAdapter<String>(activity, 0) {
@@ -237,6 +260,7 @@ final class GuideView extends LinearLayout {
             @Override public void beforeTextChanged(CharSequence value, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence value, int start, int before, int count) {
                 boolean browse = value.toString().trim().isEmpty();
+                clear.setVisibility(browse ? GONE : VISIBLE);
                 if (browse && list.getFooterViewsCount() == 0) list.addFooterView(footer, null, false);
                 if (!browse && list.getFooterViewsCount() > 0) list.removeFooterView(footer);
                 filter(value.toString(), labels, summary);
@@ -268,8 +292,8 @@ final class GuideView extends LinearLayout {
             words.addView(title);
             words.addView(detail);
             addView(words, new LayoutParams(0, -2, 1));
-            TextView arrow = activity.text("›", 24);
-            arrow.setTextColor(MUTED);
+            ImageView arrow = new ImageView(activity);
+            arrow.setImageDrawable(Ui.icon(activity, "right", MUTED, 20));
             arrow.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             addView(arrow);
         }
@@ -288,9 +312,9 @@ final class GuideView extends LinearLayout {
                 String pattern = catalog.constellationIndex.get(star.abbreviation).latin;
                 String identification = star.name.equals(designation) ? pattern : pattern + " · " + designation;
                 detail.setText(identification);
-                TextView symbol = activity.text("✦", 24);
-                symbol.setGravity(Gravity.CENTER);
-                symbol.setTextColor(GOLD);
+                ImageView symbol = new ImageView(activity);
+                symbol.setScaleType(ImageView.ScaleType.CENTER);
+                symbol.setImageDrawable(Ui.icon(activity, "star", ACCENT, 24));
                 symbol.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
                 preview.addView(symbol);
             }
@@ -345,10 +369,11 @@ final class GuideView extends LinearLayout {
                 String jumpLabel = chapter != null ? "Chapter and Stories ↓"
                         : getResources().getQuantityString(R.plurals.guide_story_count, entries.size(), entries.size());
                 storyJump = activity.button(jumpLabel, () -> { });
-                storyJump.setTextColor(GOLD);
+                storyJump.setTextSize(16);
+                storyJump.setTextColor(ACCENT);
                 storyJump.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-                storyJump.setPadding(activity.dp(8), 0, 0, 0);
-                storyJump.setBackground(new RippleDrawable(ColorStateList.valueOf(0x447e8ba0), null, surface(12)));
+                storyJump.setPadding(activity.dp(14), activity.dp(10), activity.dp(14), activity.dp(10));
+                Ui.leading(storyJump, "book");
                 article.addView(storyJump, new LayoutParams(-1, -2));
             }
             paragraph(article, "Observing Notes", 21);
@@ -401,7 +426,7 @@ final class GuideView extends LinearLayout {
             card.addView(label, new LayoutParams(-1, -2));
         }
         TextView title = activity.text(story.title, story.chapter ? 22 : 19);
-        title.setTextColor(GOLD);
+        title.setTextColor(ACCENT);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         card.addView(title, new LayoutParams(-1, -2));
         TextView lead = activity.text(story.preview(), 15);
@@ -416,13 +441,18 @@ final class GuideView extends LinearLayout {
 
     private void openStory(Catalog.Constellation constellation, GuideReading.Story story) {
         LinearLayout article = articleLayout();
-        paragraph(article, story.title, 27);
+        TextView title = paragraph(article, story.title, 30);
+        title.setTypeface(Typeface.SERIF, Typeface.BOLD);
         List<TextView> sections = new ArrayList<>();
         for (String section : story.body.split("\n\\s*\n")) {
             if (story.chapter && section.startsWith("## ")) {
-                sections.add(paragraph(article, section.substring(3), 22));
+                TextView heading = paragraph(article, section.substring(3), 22);
+                heading.setTextColor(ACCENT);
+                sections.add(heading);
             } else {
-                paragraph(article, section, 18);
+                TextView body = paragraph(article, section, 18);
+                body.setTypeface(Typeface.SERIF);
+                body.setLineSpacing(activity.dp(6), 1);
             }
         }
         ScrollView scroll = new ScrollView(activity);
@@ -444,12 +474,14 @@ final class GuideView extends LinearLayout {
 
     private void tips() {
         LinearLayout article = articleLayout();
-        paragraph(article, "Find Your First Star", 21);
+        TextView start = paragraph(article, "Find Your First Star", 21);
+        Ui.leading(start, "compass");
         paragraph(article, "Set your observing location on the setup screen and select Open Camera. "
                 + "Point the rear camera at the sky and turn on AR. Move away from magnets and metal, then give the compass a moment to settle.", 17);
         paragraph(article, "Start with a bright star near the middle of the screen. "
                 + "Tap a ring to identify a star or a line to explore its constellation.", 17);
-        paragraph(article, "When Stars Are Hard to See", 21);
+        TextView conditions = paragraph(article, "When Stars Are Hard to See", 21);
+        Ui.leading(conditions, "star");
         paragraph(article, "The guide predicts where stars should appear. Clouds, daylight, city lights "
                 + "and the camera’s sensitivity can hide stars even when the guide marks them.", 17);
 
@@ -458,6 +490,7 @@ final class GuideView extends LinearLayout {
 
     private void about() {
         LinearLayout article = articleLayout();
+        paragraph(article, "A pocket guide to the night sky. The charts, stories and recordings work offline.", 17);
         resource(article, "Sources and Credits", this::sources);
         resource(article, "Licenses", this::licenses);
         showArticle("About Stargazer", article);
@@ -529,20 +562,24 @@ final class GuideView extends LinearLayout {
         showArticle("Story References", article);
     }
 
-    private void resource(LinearLayout article, String label, Runnable action) {
-        TextView link = activity.button(label, action);
-        link.setTextColor(GOLD);
+    private Button resource(LinearLayout article, String label, Runnable action) {
+        Button link = activity.button(label, action);
+        link.setTextColor(ACCENT);
         link.setTextSize(16);
-        link.setPaintFlags(link.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
+        link.setCompoundDrawablePadding(activity.dp(10));
+        link.setCompoundDrawablesRelative(null, null, Ui.icon(activity, "right", ACCENT, 20), null);
         link.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         link.setPadding(activity.dp(14), activity.dp(8), activity.dp(14), activity.dp(8));
         LayoutParams params = new LayoutParams(-1, -2);
         params.bottomMargin = activity.dp(6);
         article.addView(link, params);
+        return link;
     }
 
     private void external(LinearLayout article, String label, String address) {
-        resource(article, label + " ↗", () -> GuideReading.external(activity, address));
+        Button link = resource(article, label, () -> GuideReading.external(activity, address));
+        link.setContentDescription(label + ", opens in browser");
+        link.setCompoundDrawablesRelative(null, null, Ui.icon(activity, "external", ACCENT, 20), null);
     }
 
     private void license() {
@@ -601,13 +638,13 @@ final class GuideView extends LinearLayout {
     private LinearLayout articleLayout() {
         LinearLayout article = new LinearLayout(activity);
         article.setOrientation(VERTICAL);
-        article.setPadding(activity.dp(20), activity.dp(8), activity.dp(20), activity.dp(24));
+        article.setPadding(activity.dp(20), 0, activity.dp(20), activity.dp(28));
         return article;
     }
 
     private void subtitle(LinearLayout article, String value) {
         TextView text = activity.text(value, 16);
-        text.setTextColor(GOLD);
+        text.setTextColor(ACCENT);
         text.setPadding(0, 0, 0, activity.dp(14));
         article.addView(text, new LayoutParams(-1, -2));
     }
@@ -616,7 +653,7 @@ final class GuideView extends LinearLayout {
         TextView text = activity.text("", size);
         text.setText(value);
         if (value instanceof Spanned) {
-            text.setLinkTextColor(GOLD);
+            text.setLinkTextColor(ACCENT);
             text.setMovementMethod(LinkMovementMethod.getInstance());
         }
         text.setLineSpacing(activity.dp(4), 1);
@@ -689,7 +726,7 @@ final class GuideView extends LinearLayout {
                 canvas.drawLine((float) (offsetX + scale * first[0]), (float) (offsetY - scale * first[1]),
                         (float) (offsetX + scale * second[0]), (float) (offsetY - scale * second[1]), paint);
             }
-            paint.setColor(GOLD);
+            paint.setColor(ACCENT);
             for (double[] position : points.values()) {
                 canvas.drawCircle((float) (offsetX + scale * position[0]),
                         (float) (offsetY - scale * position[1]), (compact ? 1.6f : 3f) * density, paint);

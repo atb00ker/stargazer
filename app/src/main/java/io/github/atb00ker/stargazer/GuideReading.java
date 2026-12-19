@@ -7,7 +7,8 @@ import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.style.ClickableSpan;
 import android.view.View;
-import android.widget.Toast;
+import android.widget.ScrollView;
+import android.widget.TextView;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -69,7 +70,13 @@ final class GuideReading {
         try {
             activity.startActivity(new Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE));
         } catch (ActivityNotFoundException | SecurityException error) {
-            Toast.makeText(activity, "No browser available for this link.", Toast.LENGTH_SHORT).show();
+            ScrollView scroll = new ScrollView(activity);
+            TextView message = activity.text("Select and copy the address to open it on another device.\n\n"
+                    + address, 16);
+            message.setTextIsSelectable(true);
+            message.setLineSpacing(activity.dp(4), 1);
+            scroll.addView(message);
+            Ui.sheet(activity, "No Browser Available", scroll).show();
         }
     }
 
