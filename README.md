@@ -24,6 +24,6 @@ python3 tools/catalog.py
 
 The debug APK is a test build. The release APK built by this workflow is unsigned and requires signing before Android will install it. The Android Actions job makes its debug test APK available as a workflow artifact. Physical validation and a distributable release are tracked separately.
 
-In the **Field Guide**, each constellation starts with its chart and observing notes, followed by **Notable Stars** and **Nearby Constellations**. **Stories** opens longer mythology, naming and discovery accounts with offline English narration. **Observing Tips** is a separate page. Credits, references and licenses live under **About Stargazer**.
+In the **Field Guide**, each constellation starts with its chart and observing notes, followed by **Notable Stars** and **Nearby Constellations**. **Stories** includes a full chapter for every constellation, from ancient mythology to the people and discoveries behind later figures. Chapters have a table of contents, remember your reading position and include offline English narration. Shorter **Companion Stories** explore individual figures and stars. **Observing Tips** is a separate page. Credits, references and licenses live under **About Stargazer**.
 
 See the [catalog and content license](docs/catalog.md), [story sources and audio generation](docs/stories.md), [performance protocol](docs/performance.md) and [F-Droid submission setup](docs/fdroid.md). The Android code uses the MIT License. Bundled datasets and adaptations retain their documented Creative Commons terms.

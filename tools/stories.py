@@ -58,6 +58,13 @@ def read_stories(path=ASSETS / "stories.tsv"):
         require(len(paragraphs) >= 2 and all(part.strip() for part in paragraphs)
                 and len(story.body.split()) >= 80 and story.body not in bodies,
                 f"Story needs a distinct, substantial account: {key}")
+        if story.slug == "chapter":
+            headings = [part[3:] for part in paragraphs if part.startswith("## ")]
+            prose = [part for part in paragraphs if not part.startswith("## ")]
+            require(len(headings) >= 4 and len(headings) == len(set(headings))
+                    and all(title.strip() for title in headings)
+                    and len(prose) >= 12 and sum(len(part.split()) for part in prose) >= 650,
+                    f"Chapter must have a sustained narrative and distinct sections: {key}")
         address = urlsplit(story.address)
         require(story.source.strip() and address.scheme == "https" and address.hostname and not address.username, key)
         entries[key] = story
@@ -97,8 +104,13 @@ def render_story(task):
     story, temporary = task
     settings = SynthesisConfig(sentence_silence=0.16, noise_scale=0.5, noise_w_scale=0.4)
     speech = io.BytesIO()
+    if story.slug == "chapter":
+        sections = story.body.split(r"\n\n")
+        text = " ".join(section[3:] + "." if section.startswith("## ") else section for section in sections)
+    else:
+        text = story.body.replace(r"\n", " ")
     with wave.open(speech, "wb") as target:
-        voice.synthesize_wav(story.body.replace(r"\n", " "), target, syn_config=settings)
+        voice.synthesize_wav(text, target, syn_config=settings)
     output = temporary / f"{story.recording}.ogg"
     subprocess.run([
         "ffmpeg", "-v", "error", "-i", "pipe:0", "-ar", "16000", "-ac", "1",
@@ -124,8 +136,10 @@ def render(entries, model, jobs=1):
 
 def validate(entries, quick=False):
     catalog = (ASSETS / "constellations.tsv").read_text(encoding="utf-8").splitlines()
-    require({story.code for story in entries.values()} == {row.split("\t")[0] for row in catalog},
-            "Some constellations have no story")
+    codes = {row.split("\t")[0] for row in catalog}
+    require({story.code for story in entries.values()} == codes, "Some constellations have no story")
+    require({story.code for story in entries.values() if story.slug == "chapter"} == codes,
+            "Some constellations have no chapter")
     require({path.stem for path in AUDIO.glob("*.ogg")} == set(entries), "Narration coverage differs from story coverage")
     seconds = 0.0
     size = 0
