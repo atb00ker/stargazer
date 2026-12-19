@@ -33,7 +33,7 @@ final class SetupView extends LinearLayout {
         LinearLayout body = new LinearLayout(activity);
         body.setOrientation(VERTICAL);
         body.setGravity(Gravity.CENTER_VERTICAL);
-        body.setPadding(0, activity.dp(18), 0, activity.dp(16));
+        body.setPadding(0, activity.dp(14), 0, activity.dp(10));
         scroll.addView(body, new ScrollView.LayoutParams(-1, -2));
 
         LinearLayout brand = new LinearLayout(activity);
@@ -59,17 +59,17 @@ final class SetupView extends LinearLayout {
         settings = activity.button("Camera Settings", activity::openAppSettings);
         access.addView(allowCamera, row(12));
         access.addView(settings, row(8));
-        body.addView(access, row(20));
+        body.addView(access, row(14));
 
         locationStatus = status();
         LinearLayout position = section("Observing Location", locationStatus);
         location = activity.button("Choose Location", chooseLocation);
         position.addView(location, row(12));
-        body.addView(position, row(12));
+        body.addView(position, row(9));
 
         camera = activity.button("Open Camera", openCamera);
         activity.styleButton(camera, true);
-        body.addView(camera, row(18));
+        addView(camera, row(6));
 
         // Keep the guide outside the scrolling area, including in landscape.
         Button guide = activity.button("Field Guide", openGuide);
