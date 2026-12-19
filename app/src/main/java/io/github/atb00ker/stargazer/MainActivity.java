@@ -296,14 +296,6 @@ public final class MainActivity extends Activity {
             locationPicker.report("GPS search stopped. Try again or choose a city.", false);
             return;
         }
-        if (!deviceLocation.available()) {
-            new AlertDialog.Builder(this).setTitle("Turn on device location")
-                    .setMessage("Enable location in Android Settings to use GPS.")
-                    .setPositiveButton("Open Settings", (dialog, button) ->
-                            startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)))
-                    .setNegativeButton("Cancel", null).show();
-            return;
-        }
         if (coarseGranted()) {
             useGrantedLocation();
         } else if (locationAsked
@@ -334,6 +326,14 @@ public final class MainActivity extends Activity {
         if (locationPicker == null) return;
         if (!coarseGranted()) {
             locationPicker.report("Location access was declined. Search for a nearby city below.", false);
+            return;
+        }
+        if (!deviceLocation.available()) {
+            new AlertDialog.Builder(this).setTitle("Turn on device location")
+                    .setMessage("Enable location in Android Settings to use GPS.")
+                    .setPositiveButton("Open Settings", (dialog, button) ->
+                            startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)))
+                    .setNegativeButton("Cancel", null).show();
             return;
         }
         boolean precise = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;

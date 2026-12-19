@@ -89,12 +89,9 @@ final class LocationPicker extends Dialog {
         screen.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
         results = new ArrayAdapter<>(activity, android.R.layout.simple_list_item_1, new ArrayList<>()) {
             @Override public View getView(int position, View recycled, ViewGroup parent) {
-                TextView view = recycled instanceof TextView ? (TextView) recycled : activity.text("", 16);
-                view.setText(getItem(position).label);
-                view.setMinHeight(activity.dp(54));
-                view.setGravity(Gravity.CENTER_VERTICAL);
-                view.setPaddingRelative(activity.dp(10), activity.dp(8), activity.dp(10), activity.dp(8));
-                return view;
+                CityRow row = recycled instanceof CityRow ? (CityRow) recycled : new CityRow();
+                row.bind(getItem(position));
+                return row;
             }
         };
         results.setNotifyOnChange(false);
@@ -158,6 +155,36 @@ final class LocationPicker extends Dialog {
                 : cities == null ? "Opening offline city list…"
                 : query.isEmpty() ? "Type a city name. Add a country or region to narrow the results."
                 : "No match. Try a nearby larger city or a different spelling.");
+    }
+
+    private final class CityRow extends LinearLayout {
+        private final TextView name = activity.text("", 17);
+        private final TextView region = activity.text("", 14);
+
+        CityRow() {
+            super(activity);
+            setOrientation(VERTICAL);
+            setGravity(Gravity.CENTER_VERTICAL);
+            setMinimumHeight(activity.dp(60));
+            setPaddingRelative(activity.dp(10), activity.dp(8), activity.dp(10), activity.dp(8));
+            name.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            region.setTextColor(MainActivity.MUTED);
+            name.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            region.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            addView(name);
+            addView(region);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+        }
+
+        void bind(CitySearch.City city) {
+            String[] parts = city.label.split(", ", 2);
+            name.setText(parts[0]);
+            String area = parts.length > 1 ? parts[1] : "";
+            if (area.startsWith(parts[0] + ", ")) area = area.substring(parts[0].length() + 2);
+            region.setText(area);
+            region.setVisibility(area.isEmpty() ? GONE : VISIBLE);
+            setContentDescription(city.label);
+        }
     }
 
     private LinearLayout.LayoutParams fullWidth(int top, int bottom) {
