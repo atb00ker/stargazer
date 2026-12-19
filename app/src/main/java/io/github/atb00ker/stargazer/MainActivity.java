@@ -3,6 +3,7 @@ package io.github.atb00ker.stargazer;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
@@ -40,13 +41,13 @@ public final class MainActivity extends Activity {
     private final Handler main = new Handler(Looper.getMainLooper());
     private FrameLayout root;
     private FrameLayout cameraScreen;
+    private SetupView setup;
     private SkyView sky;
     private CameraPreview camera;
     private Button toggle;
     private String locationName;
     private LinearLayout cameraNotice;
     private Button cameraAction;
-    private Button cameraSettings;
     private TextView cameraStatus;
     private TextView skyStatus;
     private LinearLayout card;
@@ -57,7 +58,7 @@ public final class MainActivity extends Activity {
     private boolean augment;
     private boolean cameraReady;
     private boolean havingLocation;
-    private boolean cameraPrompted;
+    private boolean cameraMode;
     private boolean cameraPermissionBlocked;
     private String selection;
     private DeviceLocation deviceLocation;
@@ -79,6 +80,7 @@ public final class MainActivity extends Activity {
             return insets;
         });
         cameraScreen = new FrameLayout(this);
+        cameraScreen.setVisibility(View.GONE);
         root.addView(cameraScreen, fill());
         setContentView(root);
 
@@ -102,8 +104,6 @@ public final class MainActivity extends Activity {
                 cameraStatus.setText(message);
                 cameraNotice.setVisibility(cameraReady ? View.GONE : View.VISIBLE);
                 cameraAction.setVisibility(retry ? View.VISIBLE : View.GONE);
-                cameraAction.setText(R.string.retry_camera);
-                cameraSettings.setVisibility(View.GONE);
                 updateOverlay();
             }
         });
@@ -126,15 +126,12 @@ public final class MainActivity extends Activity {
         cameraStatus.setGravity(Gravity.CENTER);
         cameraStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         cameraNotice.addView(cameraStatus, new LinearLayout.LayoutParams(-1, -2));
-        cameraAction = button(getString(R.string.allow_camera), () -> requestCamera(true));
+        cameraAction = button(getString(R.string.retry_camera), this::resumeCameraIfReady);
         styleButton(cameraAction, true);
-        cameraSettings = button("Camera Settings", this::openAppSettings);
-        for (Button action : new Button[]{cameraAction, cameraSettings}) {
-            LinearLayout.LayoutParams row = new LinearLayout.LayoutParams(-1, -2);
-            row.topMargin = dp(8);
-            cameraNotice.addView(action, row);
-            action.setVisibility(View.GONE);
-        }
+        LinearLayout.LayoutParams retryRow = new LinearLayout.LayoutParams(-1, -2);
+        retryRow.topMargin = dp(8);
+        cameraNotice.addView(cameraAction, retryRow);
+        cameraAction.setVisibility(View.GONE);
         FrameLayout.LayoutParams cameraMessage = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER);
         cameraMessage.setMargins(dp(24), 0, dp(24), 0);
         cameraScreen.addView(cameraNotice, cameraMessage);
@@ -167,6 +164,9 @@ public final class MainActivity extends Activity {
         bottom.addView(controls, new LinearLayout.LayoutParams(-1, -2));
         cameraScreen.addView(bottom, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
 
+        setup = new SetupView(this, this::requestCameraPermission, this::chooseLocation,
+                this::openCamera, () -> showGuide(null));
+        root.addView(setup, fill());
         deviceLocation = new DeviceLocation(this, main);
         var prefs = getPreferences(MODE_PRIVATE);
         if (prefs.contains("latitude")) {
@@ -174,6 +174,7 @@ public final class MainActivity extends Activity {
                     Double.longBitsToDouble(prefs.getLong("longitude", 0)),
                     prefs.getString("locationName", "Saved Coordinates"));
         }
+        refreshSetup();
         new Thread(() -> {
             try {
                 Catalog loaded = Catalog.load(getAssets());
@@ -202,10 +203,11 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         resumed = true;
-        if (guide == null && locationPicker == null) requestCamera(false);
+        refreshSetup();
+        resumeCameraIfReady();
         if (resumeLocation) {
             resumeLocation = false;
-            useGrantedLocation();
+            requestDevicePosition();
         }
     }
 
@@ -224,21 +226,51 @@ public final class MainActivity extends Activity {
         cameraScreen.post(camera::transform);
     }
 
-    private void requestCamera(boolean explicit) {
-        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-            cameraPermissionBlocked = false;
-            camera.start();
-            return;
-        }
-        cameraStatus.setText(R.string.camera_required);
-        cameraNotice.setVisibility(View.VISIBLE);
-        cameraAction.setText(R.string.allow_camera);
-        cameraAction.setVisibility(View.VISIBLE);
-        cameraSettings.setVisibility(cameraPermissionBlocked ? View.VISIBLE : View.GONE);
-        if (explicit || !cameraPrompted) {
-            cameraPrompted = true;
+    private boolean cameraGranted() {
+        return checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void requestCameraPermission() {
+        if (cameraGranted()) {
+            refreshSetup();
+        } else {
             requestPermissions(new String[]{Manifest.permission.CAMERA}, REQUEST_CAMERA);
         }
+    }
+
+    private void refreshSetup() {
+        boolean granted = cameraGranted();
+        if (granted) cameraPermissionBlocked = false;
+        setup.render(granted, locationName, cameraPermissionBlocked);
+    }
+
+    private void openCamera() {
+        if (!cameraGranted() || !havingLocation) {
+            refreshSetup();
+            return;
+        }
+        cameraMode = true;
+        setup.setVisibility(View.GONE);
+        cameraScreen.setVisibility(View.VISIBLE);
+        resumeCameraIfReady();
+        updateOverlay();
+    }
+
+    private void resumeCameraIfReady() {
+        if (!resumed || !cameraMode || guide != null || locationPicker != null) return;
+        if (cameraGranted() && havingLocation) camera.start();
+        else returnToSetup();
+    }
+
+    private void returnToSetup() {
+        cameraMode = false;
+        cameraReady = false;
+        camera.stop();
+        clearCard();
+        cameraScreen.setVisibility(View.GONE);
+        setup.setVisibility(View.VISIBLE);
+        refreshSetup();
+        updateOverlay();
     }
 
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] grants) {
@@ -246,7 +278,7 @@ public final class MainActivity extends Activity {
         if (request == REQUEST_CAMERA) {
             cameraPermissionBlocked = grants.length > 0 && grants[0] != PackageManager.PERMISSION_GRANTED
                     && !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA);
-            if (resumed && guide == null && locationPicker == null) requestCamera(false);
+            refreshSetup();
         }
         if (request == REQUEST_LOCATION && locationPicker != null) {
             if (!coarseGranted()) {
@@ -263,7 +295,7 @@ public final class MainActivity extends Activity {
         toggle.setText(augment ? "AR On" : "AR Off");
         toggle.setSelected(augment);
         styleButton(toggle, augment);
-        boolean active = augment && havingLocation && cameraReady && resumed && guide == null && locationPicker == null && catalog != null;
+        boolean active = cameraMode && augment && havingLocation && cameraReady && resumed && guide == null && locationPicker == null && catalog != null;
         sky.setVisibility(active ? View.VISIBLE : View.GONE);
         if (active) {
             sky.start();
@@ -281,7 +313,7 @@ public final class MainActivity extends Activity {
     private void chooseLocation() {
         if (locationPicker != null) return;
         cameraReady = false;
-        camera.park();
+        if (cameraMode) camera.park();
         locationPicker = new LocationPicker(this);
         updateOverlay();
         locationPicker.setOnDismissListener(dialog -> {
@@ -289,15 +321,28 @@ public final class MainActivity extends Activity {
             resumeLocation = false;
             locationPicker = null;
             updateOverlay();
-            if (resumed && guide == null) requestCamera(false);
+            refreshSetup();
+            resumeCameraIfReady();
         });
         locationPicker.show();
+        String problem = deviceLocation.settingsProblem();
+        if (problem != null) requireDeviceSettings(problem);
     }
 
     void requestDevicePosition() {
+        if (locationPicker == null) return;
         if (findingLocation) {
             stopPositioning();
             locationPicker.report("GPS search stopped. Try again or choose a city.", false);
+            return;
+        }
+        String problem = deviceLocation.settingsProblem();
+        if (problem != null) {
+            requireDeviceSettings(problem);
+            return;
+        }
+        if (!deviceLocation.supported()) {
+            locationPicker.report("Device location is unavailable. Choose a nearby city.", false);
             return;
         }
         if (coarseGranted()) {
@@ -312,7 +357,7 @@ public final class MainActivity extends Activity {
         return checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
     }
 
-    private void openAppSettings() {
+    void openAppSettings() {
         startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                 Uri.fromParts("package", getPackageName(), null)));
     }
@@ -321,12 +366,6 @@ public final class MainActivity extends Activity {
         if (locationPicker == null) return;
         if (!coarseGranted()) {
             locationPicker.report("Location access was declined. Search for a nearby city below.", false);
-            return;
-        }
-        if (!deviceLocation.available()) {
-            locationPicker.report("Device location is off. Turn it on in Android Settings or choose a city.", false);
-            locationPicker.offerSettings("Device Location Settings",
-                    () -> startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)));
             return;
         }
         boolean precise = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
@@ -344,6 +383,28 @@ public final class MainActivity extends Activity {
             @Override public void status(String message, boolean waiting) {
                 findingLocation = waiting;
                 if (locationPicker != null) locationPicker.report(message, waiting);
+            }
+
+            @Override public void settingsRequired(String message) {
+                requireDeviceSettings(message);
+            }
+        });
+    }
+
+    private void requireDeviceSettings(String message) {
+        findingLocation = false;
+        if (locationPicker == null) return;
+        locationPicker.requireDeviceSettings(message, () -> {
+            if (deviceLocation.settingsProblem() == null) {
+                requestDevicePosition();
+                return;
+            }
+            resumeLocation = true;
+            try {
+                startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS));
+            } catch (ActivityNotFoundException unavailable) {
+                resumeLocation = false;
+                locationPicker.report("Open Location in Android Settings, or choose a city here.", false);
             }
         });
     }
@@ -375,6 +436,7 @@ public final class MainActivity extends Activity {
         havingLocation = true;
         locationName = name;
         sky.setLocation(latitude, longitude);
+        refreshSetup();
         updateOverlay();
     }
 
@@ -435,7 +497,8 @@ public final class MainActivity extends Activity {
         }
         stopPositioning();
         cameraReady = false;
-        camera.park();
+        if (cameraMode) camera.park();
+        setup.setVisibility(View.GONE);
         cameraScreen.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         guide = new GuideView(this, catalog, id, this::closeGuide);
         root.addView(guide, fill());
@@ -447,12 +510,17 @@ public final class MainActivity extends Activity {
         guide = null;
         cameraScreen.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         updateOverlay();
-        if (resumed) requestCamera(false);
+        if (cameraMode) resumeCameraIfReady();
+        else {
+            setup.setVisibility(View.VISIBLE);
+            refreshSetup();
+        }
     }
 
     @Override public void onBackPressed() {
         if (guide != null) guide.back();
         else if (selection != null) clearCard();
+        else if (cameraMode) returnToSetup();
         else super.onBackPressed();
     }
 
