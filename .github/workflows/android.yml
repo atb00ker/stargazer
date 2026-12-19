@@ -29,16 +29,7 @@ jobs:
       - name: Check bundled license and narration
         run: |
           cmp LICENSE app/src/main/assets/MIT.txt
-          python3 - <<'PYTHON'
-          from tools.stories import ASSETS, AUDIO, read_stories, require, signature
-          entries = read_stories()
-          catalog = (ASSETS / "constellations.tsv").read_text(encoding="utf-8").splitlines()
-          require(set(entries) == {row.split("\t")[0] for row in catalog}, "Story coverage")
-          require({path.stem for path in AUDIO.glob("*.ogg")} == set(entries), "Audio coverage")
-          for code, body in entries.items():
-              recording = (AUDIO / f"{code}.ogg").read_bytes()
-              require(recording.startswith(b"OggS") and signature(body).encode() in recording, code)
-          PYTHON
+          python3 tools/stories.py --quick
       - name: Install Android SDK
         run: |
           sdk_dir="$RUNNER_TEMP/android-sdk"

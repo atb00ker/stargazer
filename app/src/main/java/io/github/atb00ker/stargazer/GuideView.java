@@ -1,14 +1,17 @@
 package io.github.atb00ker.stargazer;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.text.TextUtils;
 import android.text.Spanned;
 import android.text.method.LinkMovementMethod;
 import android.view.Gravity;
@@ -26,6 +29,8 @@ import android.widget.TextView;
 
 import java.util.ArrayDeque;
 import java.util.LinkedHashMap;
+import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -44,14 +49,22 @@ final class GuideView extends LinearLayout {
     private final TextView heading;
     private final ArrayDeque<Page> history = new ArrayDeque<>();
     private Page current;
+    private Map<String, List<GuideReading.Story>> stories;
 
     private static final class Page {
         final String title;
         final View view;
+        final ScrollView scroller;
+        int scrollPosition;
 
         Page(String title, View view) {
+            this(title, view, view instanceof ScrollView ? (ScrollView) view : null);
+        }
+
+        Page(String title, View view, ScrollView scroller) {
             this.title = title;
             this.view = view;
+            this.scroller = scroller;
         }
     }
 
@@ -102,6 +115,7 @@ final class GuideView extends LinearLayout {
     private void show(Page page, boolean remember) {
         pauseNarration();
         if (remember && current != null) {
+            if (current.scroller != null) current.scrollPosition = current.scroller.getScrollY();
             if (history.size() == 24) history.removeFirst();
             history.addLast(current);
         }
@@ -109,6 +123,9 @@ final class GuideView extends LinearLayout {
         current = page;
         heading.setText(page.title);
         content.addView(page.view, new FrameLayout.LayoutParams(-1, -1));
+        if (page.scroller != null) page.scroller.post(() -> {
+            if (current == page) page.scroller.scrollTo(0, page.scrollPosition);
+        });
         announceForAccessibility(page.title);
     }
 
@@ -163,10 +180,14 @@ final class GuideView extends LinearLayout {
         list.setDividerHeight(Math.max(1, activity.dp(1)));
         list.setVerticalScrollBarEnabled(false);
         column.addView(list, new LayoutParams(-1, 0, 1));
-        FrameLayout footer = new FrameLayout(activity);
+        LinearLayout footer = new LinearLayout(activity);
+        footer.setOrientation(VERTICAL);
         footer.setPadding(0, activity.dp(12), 0, activity.dp(4));
-        footer.addView(activity.button("Observing Tips and Sources", this::tips),
-                new FrameLayout.LayoutParams(-1, -2));
+        footer.addView(activity.button("Observing Tips", this::tips), new LayoutParams(-1, -2));
+        TextView about = activity.button("About Stargazer", this::about);
+        about.setBackground(new RippleDrawable(ColorStateList.valueOf(0x447e8ba0), null, surface(12)));
+        about.setTextColor(MUTED);
+        footer.addView(about, new LayoutParams(-1, -2));
         list.addFooterView(footer, null, false);
 
         ArrayAdapter<String> labels = new ArrayAdapter<String>(activity, 0) {
@@ -280,18 +301,33 @@ final class GuideView extends LinearLayout {
             LayoutParams chart = new LayoutParams(-1, activity.dp(190));
             chart.bottomMargin = activity.dp(8);
             article.addView(diagram, chart);
-            GuideReading.Story story = GuideReading.story(activity, id);
-            if (story != null) {
-                paragraph(article, story.title, 21);
-                article.addView(narration.control(id), new LayoutParams(-1, -2));
-                paragraph(article, story.body, 17);
-                paragraph(article, "Observing Notes", 21);
+            List<GuideReading.Story> entries = storyEntries().getOrDefault(id, Collections.emptyList());
+            TextView storyJump = null;
+            if (!entries.isEmpty()) {
+                storyJump = activity.button(getResources().getQuantityString(R.plurals.guide_story_count, entries.size(), entries.size()), () -> { });
+                storyJump.setTextColor(GOLD);
+                storyJump.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+                storyJump.setPadding(activity.dp(8), 0, 0, 0);
+                storyJump.setBackground(new RippleDrawable(ColorStateList.valueOf(0x447e8ba0), null, surface(12)));
+                article.addView(storyJump, new LayoutParams(-1, -2));
             }
-            paragraph(article, catalog.entryText(activity.getAssets(), id), 17);
-            if (!constellation.notable.isEmpty()) paragraph(article, "Stars to Look For", 21);
+            paragraph(article, "Observing Notes", 21);
+            for (String note : catalog.entryText(activity.getAssets(), id).split("\n\\s*\n")) {
+                paragraph(article, note, 17);
+            }
+            if (!constellation.notable.isEmpty()) paragraph(article, "Notable Stars", 21);
             for (int hip : constellation.notable) link(article, Integer.toString(hip));
-            if (!constellation.related.isEmpty()) paragraph(article, "Nearby Patterns", 21);
+            if (!constellation.related.isEmpty()) paragraph(article, "Nearby Constellations", 21);
             for (String related : constellation.related) link(article, related);
+            if (storyJump != null) {
+                TextView storiesHeading = paragraph(article, "Stories", 23);
+                storyJump.setOnClickListener(view -> {
+                    if (article.getParent() instanceof ScrollView) {
+                        ((ScrollView) article.getParent()).smoothScrollTo(0, storiesHeading.getTop());
+                    }
+                });
+                for (GuideReading.Story story : entries) addStoryCard(article, constellation, story);
+            }
         } else {
             Catalog.Star star = catalog.starIndex.get(Integer.parseInt(id));
             String pattern = catalog.constellationIndex.get(star.abbreviation).latin;
@@ -302,37 +338,95 @@ final class GuideView extends LinearLayout {
         showArticle(catalog.title(id), article);
     }
 
+    private Map<String, List<GuideReading.Story>> storyEntries() {
+        if (stories == null) stories = GuideReading.stories(activity);
+        return stories;
+    }
+
+    private void addStoryCard(LinearLayout article, Catalog.Constellation constellation, GuideReading.Story story) {
+        LinearLayout card = new LinearLayout(activity);
+        card.setOrientation(VERTICAL);
+        int inset = activity.dp(15);
+        card.setPadding(inset, inset, inset, inset);
+        TextView title = activity.text(story.title, 19);
+        title.setTextColor(GOLD);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        card.addView(title, new LayoutParams(-1, -2));
+        TextView lead = activity.text(story.body.split("\n", 2)[0], 15);
+        lead.setMaxLines(2);
+        lead.setEllipsize(TextUtils.TruncateAt.END);
+        lead.setTextColor(MUTED);
+        lead.setPadding(0, activity.dp(6), 0, 0);
+        lead.setLineSpacing(activity.dp(3), 1);
+        card.addView(lead, new LayoutParams(-1, -2));
+        addArticleCard(article, card, () -> openStory(constellation, story));
+    }
+
+    private void openStory(Catalog.Constellation constellation, GuideReading.Story story) {
+        LinearLayout article = articleLayout();
+        paragraph(article, story.title, 27);
+        for (String section : story.body.split("\n\\s*\n")) {
+            paragraph(article, section, 18);
+        }
+        ScrollView scroll = new ScrollView(activity);
+        scroll.addView(article, new ScrollView.LayoutParams(-1, -2));
+        LinearLayout reading = new LinearLayout(activity);
+        reading.setOrientation(VERTICAL);
+        reading.addView(scroll, new LayoutParams(-1, 0, 1));
+        LayoutParams player = new LayoutParams(-1, -2);
+        player.setMargins(activity.dp(16), activity.dp(8), activity.dp(16), activity.dp(12));
+        reading.addView(narration.control(story.recording), player);
+        show(new Page(constellation.latin, reading, scroll), true);
+    }
+
     private void tips() {
         LinearLayout article = articleLayout();
         paragraph(article, "Find Your First Star", 21);
-        paragraph(article, "Point the rear camera at the sky. Turn on AR and set your observing location. "
-                + "Move away from magnets and metal, then give the compass a moment to settle.", 17);
+        paragraph(article, "Set your observing location on the setup screen and select Open Camera. "
+                + "Point the rear camera at the sky and turn on AR. Move away from magnets and metal, then give the compass a moment to settle.", 17);
         paragraph(article, "Start with a bright star near the middle of the screen. "
                 + "Tap a ring to identify a star or a line to explore its constellation.", 17);
         paragraph(article, "When Stars Are Hard to See", 21);
         paragraph(article, "The guide predicts where stars should appear. Clouds, daylight, city lights "
                 + "and the camera’s sensitivity can hide stars even when the guide marks them.", 17);
 
-        paragraph(article, "Sources and Credits", 22);
-        paragraph(article, "The guide, stories and full license are available offline. "
-                + "Links marked ↗ open in your browser and may require internet access.", 16);
+        showArticle("Observing Tips", article);
+    }
+
+    private void about() {
+        LinearLayout article = articleLayout();
+        resource(article, "Sources and Credits", this::sources);
+        resource(article, "Licenses", this::licenses);
+        showArticle("About Stargazer", article);
+    }
+
+    private void licenses() {
+        LinearLayout article = articleLayout();
+        paragraph(article, "Application Code", 20);
+        paragraph(article, "The Stargazer app code uses the MIT License.", 16);
+        resource(article, "App Code License", this::codeLicense);
+        paragraph(article, "Guide Content", 20);
+        paragraph(article, "Adapted chart data, articles, stories and narration use Creative Commons Attribution-ShareAlike 4.0.", 16);
+        resource(article, "Full Content License", this::license);
+        paragraph(article, "City Coordinates", 20);
+        paragraph(article, "The city data is adapted from GeoNames under Creative Commons Attribution 4.0.", 16);
+        external(article, "Creative Commons Attribution 4.0", "https://creativecommons.org/licenses/by/4.0/");
+        showArticle("Licenses", article);
+    }
+
+    private void sources() {
+        LinearLayout article = articleLayout();
+        paragraph(article, "Links marked ↗ open in your browser and may require internet access.", 16);
         String credits = Catalog.readText(activity.getAssets(), "credits.txt");
         String[] sections = credits.split("\n\n");
-        for (int step = 0; step < sections.length; step++) {
-            // Present the local license before the supporting references.
-            String section = sections[(step + sections.length - 1) % sections.length];
+        for (String section : sections) {
             String[] lines = section.split("\n");
             if (lines[0].equals("Additional reading")) {
                 paragraph(article, "Additional Reading", 20);
                 for (int index = 1; index + 1 < lines.length; index += 2) {
                     external(article, lines[index], lines[index + 1]);
                 }
-            } else if (lines[0].startsWith("Both source datasets")) {
-                paragraph(article, "Content License", 20);
-                paragraph(article, lines[0].replace(" Full terms are bundled in CC-BY-SA-4.0.txt.", ""), 16);
-                resource(article, "Full License", this::license);
-                if (lines.length > 1) external(article, "Creative Commons License Summary", lines[1]);
-            } else {
+            } else if (!lines[0].startsWith("Both source datasets")) {
                 String label = lines[0].equals("Stars and profiles") ? "Stars and Profiles" :
                         lines[0].equals("Observing notes") ? "Observing Notes" : lines[0];
                 paragraph(article, label, 20);
@@ -349,16 +443,27 @@ final class GuideView extends LinearLayout {
                 .replace(" (creativecommons.org/licenses/by/4.0/)", ""), 16);
         external(article, "GeoNames", "https://www.geonames.org/");
         external(article, "Creative Commons Attribution 4.0", "https://creativecommons.org/licenses/by/4.0/");
-        paragraph(article, "App Code", 20);
-        paragraph(article, "The Stargazer app code is available under the MIT License.", 16);
-        resource(article, "App Code License", this::codeLicense);
         paragraph(article, "Stories and Narration", 20);
-        paragraph(article, "Original adaptations of the Stellarium team’s Modern sky culture, revision c13f4e1, "
-                + "CC BY-SA 4.0. Narrated synthetically with Piper using Bryce Beattie’s LJ Speech voice, "
-                + "trained on public domain recordings.", 16);
+        paragraph(article, "Stargazer retells the traditions and histories described in the references. "
+                + "English narration uses Piper and Bryce Beattie’s LJ Speech voice, trained on public domain recordings.", 16);
+        resource(article, "Story References", this::storyReferences);
         external(article, "Piper LJ Speech Voice",
                 "https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/ljspeech/medium");
-        showArticle("Observing Tips", article);
+        showArticle("Sources and Credits", article);
+    }
+
+    private void storyReferences() {
+        LinearLayout article = articleLayout();
+        for (Catalog.Constellation constellation : catalog.constellations) {
+            List<GuideReading.Story> entries = storyEntries().get(constellation.abbreviation);
+            if (entries == null || entries.isEmpty()) continue;
+            paragraph(article, constellation.latin, 20);
+            for (GuideReading.Story story : entries) {
+                paragraph(article, story.title, 16);
+                external(article, story.source, story.address);
+            }
+        }
+        showArticle("Story References", article);
     }
 
     private void resource(LinearLayout article, String label, Runnable action) {
@@ -403,9 +508,25 @@ final class GuideView extends LinearLayout {
     }
 
     private void link(LinearLayout article, String id) {
+        ResultRow row = new ResultRow();
+        row.bind(id);
+        if (!catalog.constellationIndex.containsKey(id)) {
+            Catalog.Star star = catalog.starIndex.get(Integer.parseInt(id));
+            String magnitude = String.format(Locale.getDefault(), "Apparent Magnitude %.1f", star.magnitude);
+            row.detail.setText(star.name.equals("HIP " + star.hip) ? magnitude : "HIP " + star.hip + " · " + magnitude);
+        }
+        row.preview.setBackground(activity.panel(INK, 12));
+        row.setPadding(activity.dp(10), activity.dp(9), activity.dp(12), activity.dp(9));
+        addArticleCard(article, row, () -> openEntry(id));
+    }
+
+    private void addArticleCard(LinearLayout article, View card, Runnable action) {
+        card.setBackground(new RippleDrawable(ColorStateList.valueOf(0x447e8ba0), surface(14), null));
+        card.setFocusable(true);
+        card.setOnClickListener(view -> action.run());
         LayoutParams params = new LayoutParams(-1, -2);
-        params.bottomMargin = activity.dp(6);
-        article.addView(activity.button(catalog.title(id), () -> openEntry(id)), params);
+        params.bottomMargin = activity.dp(9);
+        article.addView(card, params);
     }
 
     private void showArticle(String title, LinearLayout article) {
