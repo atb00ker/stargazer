@@ -8,9 +8,9 @@ Use OpenJDK 17, Android platform 35 and build-tools 35.0.0. Run the following in
 
 ```sh
 python3 tools/catalog.py
-./gradlew test lint assembleDebug assembleRelease verifyOfflineManifest
+./gradlew testOfflineDebugUnitTest lintOffline assembleOfflineDebug assembleOfflineRelease verifyOfflineManifest
 python3 tools/fdroid.py verify "$ANDROID_HOME/build-tools/35.0.0/aapt" \
-  app/build/outputs/apk/release/app-release-unsigned.apk
+  app/build/outputs/apk/offline/release/app-offline-release-unsigned.apk
 ```
 
 The Gradle checks reject Internet access in the merged release manifest and Google Play, Google Play Services or Firebase artifacts in the resolved release runtime graph. The packaged APK check reads the binary manifest with Android's aapt. It requires exactly CAMERA, ACCESS_COARSE_LOCATION and ACCESS_FINE_LOCATION. INTERNET, POST_NOTIFICATIONS and other additions fail the check. The app builds from checked-in data and recordings without a Google account, an API key or a speech service.
@@ -19,8 +19,8 @@ After a successful **Android** workflow on **main**, download these artifacts fr
 
 | Artifact | Purpose |
 | --- | --- |
-| stargazer-test-apk | Debug build for testing |
-| stargazer-unsigned-release | Unsigned release APK for inspection |
+| stargazer-offline-test-apk | Offline debug build for testing |
+| stargazer-offline-unsigned-release | Unsigned offline release APK for inspection |
 | stargazer-fdroid-metadata | F-Droid recipe for the exact main commit |
 
 ## Submit the recipe

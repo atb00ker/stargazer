@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ET
 
 PACKAGE = "io.github.atb00ker.stargazer"
 DUMP = "/data/local/tmp/stargazer-window.xml"
-ACTIVITY = PACKAGE + "/.MainActivity"
+ACTIVITY = PACKAGE + "/" + PACKAGE + ".MainActivity"
 
 
 def bounds(node):
@@ -20,7 +20,7 @@ def adb(*arguments):
     return subprocess.check_output(["adb", "-e", *arguments], text=True, timeout=35).strip()
 
 
-def find(label, tap=False, view_class=None):
+def find(label, tap=False, view_class=None, scroll=False):
     for _ in range(5):
         if DUMP not in adb("shell", "uiautomator", "dump", DUMP):
             continue
@@ -33,6 +33,14 @@ def find(label, tap=False, view_class=None):
                     left, top, right, bottom = bounds(node)
                     adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
                 return node
+        if scroll:
+            article = next(tree.iterfind('.//node[@class="android.widget.ScrollView"]'), None)
+            if article is not None:
+                left, top, right, bottom = bounds(article)
+                x = str((left + right) // 2)
+                height = bottom - top
+                adb("shell", "input", "swipe", x, str(top + height * 4 // 5),
+                    x, str(top + height // 5), "350")
         time.sleep(0.5)
     raise AssertionError(f"Missing screen text: {label}")
 
@@ -53,20 +61,29 @@ def seek_position(slider, fraction):
     return str(round(left + fraction * (right - left))), str((top + bottom) // 2)
 
 
-def check_narration(button):
-    play = find("Play Story", view_class=button)
+def check_narration(button, streaming=False):
+    if streaming:
+        find("Play Story", tap=True, view_class=button)
+        find("Retry Narration", view_class=button)
+        find("You can continue reading")
+        adb("shell", "svc", "wifi", "enable")
+        adb("shell", "svc", "data", "enable")
+        time.sleep(3)
+        find("Retry Narration", tap=True, view_class=button)
+    play = find("Pause Story" if streaming else "Play Story", view_class=button)
     slider = find("Narration Position", view_class="android.widget.SeekBar")
     assert slider.get("enabled") == "true"
     assert not play.get("text"), "Playback should use an accessible icon"
     assert abs(sum(bounds(play)[::2]) - sum(bounds(slider)[::2])) <= 4, "Playback is off center"
     duration = timestamp("Recording Duration")
     assert duration > 60
-    adb("shell", "input", "tap", *seek_position(slider, 0.26))
-    before_play = timestamp("Elapsed Time")
-    assert 0.17 < before_play / duration < 0.36
-    find("Play Story", tap=True, view_class=button)
-    find("Pause Story", view_class=button)
-    assert timestamp("Elapsed Time") >= before_play - 1
+    if not streaming:
+        adb("shell", "input", "tap", *seek_position(slider, 0.26))
+        before_play = timestamp("Elapsed Time")
+        assert 0.17 < before_play / duration < 0.36
+        find("Play Story", tap=True, view_class=button)
+        find("Pause Story", view_class=button)
+        assert timestamp("Elapsed Time") >= before_play - 1
     adb("shell", "input", "swipe", *seek_position(slider, 0.27), *seek_position(slider, 0.53), "600")
     left, top, right, bottom = bounds(play)
     adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
@@ -130,7 +147,11 @@ def check_gps_handoff(probe_apk, sdk):
             adb("shell", "appops", "set", PACKAGE, "android:mock_location", "default")
 
 
-def main(apk, gps_probe_apk=None):
+def main(apk, gps_probe_apk=None, streaming=False):
+    global PACKAGE, ACTIVITY
+    if streaming:
+        PACKAGE += ".streaming"
+        ACTIVITY = PACKAGE + "/io.github.atb00ker.stargazer.MainActivity"
     if adb("shell", "getprop", "sys.boot_completed") != "1":
         raise RuntimeError("Wait for the disposable emulator to finish booting")
     adb("shell", "svc", "wifi", "disable")
@@ -174,14 +195,15 @@ def main(apk, gps_probe_apk=None):
     adb("shell", "input", "text", "Orion")
     find("Orion", tap=True, view_class="android.widget.TextView")
     find("Line figure of Orion")
-    find("Chapter and Stories ↓", tap=True, view_class=button)
     story_table = Path(__file__).resolve().parents[1] / "app/src/main/assets/stories.tsv"
-    chapter = next(row.split("\t") for row in story_table.read_text(encoding="utf-8").splitlines()
-                   if row.startswith("Ori\tchapter\t"))
+    stories = [row.split("\t") for row in story_table.read_text(encoding="utf-8").splitlines()
+               if row.startswith("Ori\t")]
+    chapter = next(story for story in stories if story[1] == "chapter")
+    companion = next(story[2] for story in stories if story[1] != "chapter")
     title = chapter[2]
     sections = [part[3:] for part in chapter[3].split(r"\n\n") if part.startswith("## ")]
-    find(title, tap=True)
-    check_narration(button)
+    find(title, tap=True, scroll=True)
+    check_narration(button, streaming)
     find("Contents", tap=True, view_class=button)
     find(sections[-2], tap=True)
     find(sections[-2])
@@ -189,7 +211,9 @@ def main(apk, gps_probe_apk=None):
     find(title, tap=True)
     find(sections[-2])
     back()
-    find(title)
+    find(companion, tap=True, scroll=True)
+    find(companion)
+    back()
     back()
     find("Orion", view_class="android.widget.TextView")
     back()
@@ -200,16 +224,17 @@ def main(apk, gps_probe_apk=None):
     adb("shell", "am", "start", "-W", "-n", ACTIVITY)
     find("Open Camera", view_class=button)
     permissions = adb("shell", "dumpsys", "package", PACKAGE)
-    if "android.permission.INTERNET" in permissions:
-        raise AssertionError("The installed APK requests Internet permission")
+    if ("android.permission.INTERNET" in permissions) != streaming:
+        raise AssertionError("The APK has an unexpected Internet permission for its edition")
     if gps_probe_apk:
         check_gps_handoff(gps_probe_apk, sdk)
-    print("Offline setup, automatic camera entry, guide navigation and narration scrubbing passed.")
+    print("Setup, automatic camera entry, guide navigation and narration scrubbing passed.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("apk")
-    parser.add_argument("--gps-probe", help="Test APK built with assembleDebugAndroidTest")
+    parser.add_argument("--gps-probe", help="Test APK built for the same edition")
+    parser.add_argument("--streaming", action="store_true", help="Exercise playback over GitHub")
     arguments = parser.parse_args()
-    main(arguments.apk, arguments.gps_probe)
+    main(arguments.apk, arguments.gps_probe, arguments.streaming)

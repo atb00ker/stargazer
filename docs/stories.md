@@ -1,8 +1,8 @@
-# Stories and offline readings
+# Stories and narration
 
-The Field Guide has 88 constellation chapters and 144 companion stories. Observing Notes, Notable Stars and Nearby Constellations come first on the constellation page. Open a chapter for a continuous narrative, use **Contents** to jump to a section, or listen to the bundled English reading. The app remembers where you left off. When a chapter is rewritten, the revised text and recording open at the beginning. Companion stories give individual figures, traditions and stars their own space.
+The Field Guide has 88 constellation chapters and 144 companion stories. Observing Notes, Notable Stars and Nearby Constellations come first on the constellation page. Open a chapter for a continuous narrative, use **Contents** to jump to a section, or listen to the English reading. The app remembers where you left off. When a chapter is rewritten, the revised text and recording open at the beginning. Companion stories give individual figures, traditions and stars their own space.
 
-[stories.tsv](../app/src/main/assets/stories.tsv) is a UTF-8 table with no header. Each row contains the case-sensitive IAU abbreviation, stable slug, title, body, source label and HTTPS reference. A literal `\n\n` separates paragraphs. The corresponding reading is `app/src/main/assets/narration/{abbreviation}-{slug}.ogg`. Each constellation’s chapter uses the slug `chapter` and standalone paragraphs beginning with `## ` for section headings. The reading includes the body and its headings. The app plays the bundled file directly.
+[stories.tsv](../app/src/main/assets/stories.tsv) is a UTF-8 table with no header. Each row contains the case-sensitive IAU abbreviation, stable slug, title, body, source label and HTTPS reference. A literal `\n\n` separates paragraphs. The corresponding reading is `app/src/offline/assets/narration/{abbreviation}-{slug}.ogg`. Each constellation’s chapter uses the slug `chapter` and standalone paragraphs beginning with `## ` for section headings. The reading includes the body and its headings. The offline edition plays the bundled file directly. The streaming edition reads the same recording from the source commit used to build the APK.
 
 ## Story sources and rights
 

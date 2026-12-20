@@ -44,21 +44,33 @@ jobs:
           "$sdkmanager" --sdk_root="$sdk_dir" 'platforms;android-35' 'build-tools;35.0.0'
           echo "ANDROID_HOME=$sdk_dir" >> "$GITHUB_ENV"
       - run: env -u ANDROID_SDK_ROOT ./gradlew --no-daemon test lint assembleDebug assembleRelease verifyOfflineManifest
-      - name: Verify packaged release permissions
+      - name: Verify both release editions
         run: |
           python3 tools/fdroid.py verify "$ANDROID_HOME/build-tools/35.0.0/aapt" \
-            app/build/outputs/apk/release/app-release-unsigned.apk
+            app/build/outputs/apk/offline/release/app-offline-release-unsigned.apk
+          python3 tools/fdroid.py verify "$ANDROID_HOME/build-tools/35.0.0/aapt" \
+            app/build/outputs/apk/streaming/release/app-streaming-release-unsigned.apk --streaming
       - name: Generate pinned F-Droid metadata
         run: python3 tools/fdroid.py recipe > io.github.atb00ker.stargazer.yml
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: stargazer-test-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: stargazer-offline-test-apk
+          path: app/build/outputs/apk/offline/debug/app-offline-debug.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: stargazer-unsigned-release
-          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          name: stargazer-offline-unsigned-release
+          path: app/build/outputs/apk/offline/release/app-offline-release-unsigned.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: stargazer-streaming-test-apk
+          path: app/build/outputs/apk/streaming/debug/app-streaming-debug.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: stargazer-streaming-unsigned-release
+          path: app/build/outputs/apk/streaming/release/app-streaming-release-unsigned.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
