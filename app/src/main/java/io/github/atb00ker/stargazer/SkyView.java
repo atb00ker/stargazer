@@ -15,6 +15,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.ExecutionException;
 
 /** Transparent sibling of the camera preview. Only drawn marks participate in picking. */
 final class SkyView extends View {
@@ -53,6 +57,11 @@ final class SkyView extends View {
     private final MainActivity activity;
     private Dialog chooser;
     private Catalog catalog;
+    private final SkyTracking tracking = new SkyTracking();
+    private final double[] trackedAxes = new double[9];
+    private List<Catalog.Star> references;
+    private boolean automatic;
+    private volatile long generation;
 
     private final class Mark {
         final Catalog.Star star;
@@ -107,6 +116,7 @@ final class SkyView extends View {
     }
 
     void setCatalog(Catalog catalog) {
+        invalidateTracking();
         this.catalog = catalog;
         names.clear();
         names.put(MOON, MOON);
@@ -120,6 +130,8 @@ final class SkyView extends View {
             names.put(mark.id, star.name);
         }
         marks.sort(Comparator.comparingDouble(mark -> mark.star.magnitude));
+        references = new ArrayList<>(marks.size());
+        for (Mark mark : marks) references.add(mark.star);
         for (Catalog.Constellation constellation : catalog.constellations) {
             Pattern pattern = new Pattern(constellation.abbreviation);
             patterns.add(pattern);
@@ -133,14 +145,80 @@ final class SkyView extends View {
     }
 
     void setCameraRotation(int degrees) {
+        if (rotation != degrees) invalidateTracking();
         rotation = degrees;
         resetFrame();
     }
 
     void setCameraFov(double horizontal, double vertical) {
+        if (this.horizontal != horizontal || this.vertical != vertical) invalidateTracking();
         this.horizontal = horizontal;
         this.vertical = vertical;
         resetFrame();
+    }
+
+    void setTracking(boolean enabled) {
+        if (automatic == enabled) return;
+        automatic = enabled;
+        invalidateTracking();
+        invalidate();
+    }
+
+    private void invalidateTracking() {
+        generation++;
+        tracking.reset();
+    }
+
+    boolean trackingLocked() { return tracking.locked(SystemClock.elapsedRealtime()); }
+
+    // Only the camera worker waits, and only for a bounded snapshot of UI-owned state.
+    // No camera bytes cross threads or survive the analysis callback.
+    void analyze(byte[] y, int width, int height, long timestamp) {
+        long version = generation;
+        FutureTask<SkyTracking.Frame> snapshot = new FutureTask<>(() -> capture(version, timestamp));
+        if (!post(snapshot)) return;
+        SkyTracking.Frame frame;
+        try {
+            frame = snapshot.get(80, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+            return;
+        } catch (TimeoutException | ExecutionException unavailable) {
+            snapshot.cancel(false);
+            return;
+        }
+        if (frame == null || version != generation) return;
+        double[] bias = frame.measure(y, width, height);
+        post(() -> {
+            if (generation == frame.generation && pointing.ready()
+                    && SystemClock.elapsedRealtime() - frame.time < 500) {
+                tracking.observe(frame.time, bias);
+                invalidate();
+            }
+        });
+    }
+
+    private SkyTracking.Frame capture(long version, long timestamp) {
+        if (version != generation || !automatic || !active || findingMoon || !pointing.ready()
+                || references == null || horizontal <= 0 || vertical <= 0) return null;
+        long now = SystemClock.elapsedRealtimeNanos();
+        double[] raw = new double[9];
+        if (timestamp > 0) {
+            if (timestamp > now || now - timestamp > 250_000_000L
+                    || !pointing.cameraAxesAt(timestamp, raw)) return null;
+        } else {
+            // Unknown camera clock. Only trust a stationary phone over the preview delay.
+            if (!pointing.stationaryAxes(now, raw)) return null;
+            timestamp = now;
+        }
+        double[] base = raw;
+        if (alignment.applied()) {
+            base = new double[9];
+            alignment.apply(raw, base);
+        }
+        return new SkyTracking.Frame(version, timestamp / 1_000_000L,
+                System.currentTimeMillis() - (now - timestamp) / 1_000_000L,
+                latitude, longitude, horizontal, vertical, rotation, base, references);
     }
 
     void cameraFrame(long timestamp) {
@@ -151,6 +229,7 @@ final class SkyView extends View {
     }
 
     private void pointingChanged() {
+        if (automatic && !pointing.ready()) invalidateTracking();
         if (cameraFrameTime == 0 || !pointing.ready()
                 || SystemClock.elapsedRealtimeNanos() - cameraFrameTime >= SkyMath.Pose.MAX_AGE) {
             postInvalidateOnAnimation();
@@ -165,6 +244,7 @@ final class SkyView extends View {
         if (!active || !displayed || !pointing.ready()) return "Wait for the camera and compass to find your direction.";
         if (moon.up <= 0) return "The Moon is below the horizon at your observing location.";
         if (Math.hypot(moon.east, moon.north) < 0.05) return "Try again when the Moon is away from directly overhead.";
+        invalidateTracking();
         findingMoon = true;
         invalidate();
         return null;
@@ -179,6 +259,7 @@ final class SkyView extends View {
     boolean hasMoonAlignment() { return alignment.applied(); }
 
     void resetMoonAlignment() {
+        invalidateTracking();
         alignment.reset();
         resetFrame();
     }
@@ -212,6 +293,7 @@ final class SkyView extends View {
     }
 
     void stop() {
+        invalidateTracking();
         active = false;
         cameraFrameTime = 0;
         cancelMoonAlignment();
@@ -259,6 +341,9 @@ final class SkyView extends View {
         if (alignment.applied()) {
             alignment.apply(axes, alignedAxes);
             axes = alignedAxes;
+        }
+        if (automatic && tracking.apply(SystemClock.elapsedRealtime(), axes, trackedAxes)) {
+            axes = trackedAxes;
         }
         projection.project(moon, axes);
         for (Mark mark : marks) projection.project(mark.point, axes);

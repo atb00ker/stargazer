@@ -114,6 +114,25 @@ final class SkyMath {
             size = min(size + 1, CAPACITY);
         }
 
+        boolean stationaryAxes(long now, double declination, int quarterTurns, double[] result) {
+            if (size == 0) return false;
+            int latest = (next + CAPACITY - 1) % CAPACITY;
+            long previous = now;
+            for (int age = 0; age < size; age++) {
+                int index = (latest + CAPACITY - age) % CAPACITY;
+                if (previous - times[index] > MAX_FRAME_OFFSET) return false;
+                previous = times[index];
+                for (int i = 0; i < 9; i++) {
+                    if (abs(matrices[index][i] - matrices[latest][i]) > 0.006) return false;
+                }
+                if (now - previous >= 300_000_000L) {
+                    cameraAxes(matrices[latest], declination, quarterTurns, result);
+                    return true;
+                }
+            }
+            return false;
+        }
+
         boolean cameraAxesAt(long frame, double declination, int quarterTurns, double[] axes) {
             int closest = -1;
             long distance = MAX_FRAME_OFFSET;
@@ -189,6 +208,8 @@ final class SkyMath {
             focal = max(halfWidth / tan(toRadians(swap ? vertical : horizontal) / 2),
                     halfHeight / tan(toRadians(swap ? horizontal : vertical) / 2));
         }
+
+        double focalPixels() { return focal; }
 
         void project(Point point, double[] axes) {
             point.right = dot(point, axes, 0) * focal;

@@ -57,7 +57,7 @@ def back():
 
 
 def check_camera_controls(button):
-    labels = ("AR On", "Location", "Field Guide", "Align Moon", "Hide Camera Controls")
+    labels = ("AR On", "Align Moon", "Settings", "Hide Camera Controls")
     positions = [bounds(find(label, view_class=button)) for label in labels]
     assert all(rect[1::2] == positions[0][1::2] for rect in positions), "Camera controls are not in one row"
     assert all(left[2] < right[0] for left, right in zip(positions, positions[1:])), "Camera buttons touch"
@@ -267,6 +267,8 @@ def main(apk, gps_probe_apk=None, streaming=False, retry=False):
     else:
         find("Allow", tap=True, view_class=button)
     find("AR off")
+    find("Settings", tap=True, view_class=button)
+    assert find("Automatic Sky Tracking").get("checked") == "false"
     find("Location", tap=True, view_class=button)
     find("Tokyo,")
     find("Enter Coordinates Manually", tap=True)
@@ -277,6 +279,17 @@ def main(apk, gps_probe_apk=None, streaming=False, retry=False):
     find("AR off", tap=True)
     find("AR on")
     check_camera_controls(button)
+    find("Settings", tap=True, view_class=button)
+    find("Automatic Sky Tracking", tap=True)
+    back()
+    time.sleep(2)
+    find("AR On", tap=True, view_class=button)
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "am", "start", "-W", "-n", ACTIVITY)
+    find("AR Off", tap=True, view_class=button)
+    find("Settings", tap=True, view_class=button)
+    assert find("Automatic Sky Tracking", tap=True).get("checked") == "true"
+    assert find("Automatic Sky Tracking").get("checked") == "false"
     find("Field guide", tap=True)
     find("Find a constellation or star", tap=True)
     adb("shell", "input", "text", "Orion")
