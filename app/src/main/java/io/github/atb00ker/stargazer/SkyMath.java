@@ -95,6 +95,84 @@ final class SkyMath {
         }
     }
 
+    /** Raw sensor poses for camera frames that share the sensor's monotonic clock. */
+    static final class PoseHistory {
+        private static final int CAPACITY = 64;
+        private static final long MAX_FRAME_OFFSET = 60_000_000L;
+        private final long[] times = new long[CAPACITY];
+        private final float[][] matrices = new float[CAPACITY][9];
+        private int next, size;
+
+        void clear() {
+            next = size = 0;
+        }
+
+        void add(float[] matrix, long timestamp) {
+            times[next] = timestamp;
+            System.arraycopy(matrix, 0, matrices[next], 0, 9);
+            next = (next + 1) % CAPACITY;
+            size = min(size + 1, CAPACITY);
+        }
+
+        boolean cameraAxesAt(long frame, double declination, int quarterTurns, double[] axes) {
+            int closest = -1;
+            long distance = MAX_FRAME_OFFSET;
+            for (int age = 0; age < size; age++) {
+                int index = (next + CAPACITY - 1 - age) % CAPACITY;
+                long difference = abs(times[index] - frame);
+                if (difference < distance) {
+                    closest = index;
+                    distance = difference;
+                }
+                if (times[index] <= frame) break;
+            }
+            if (closest < 0) return false;
+            cameraAxes(matrices[closest], declination, quarterTurns, axes);
+            return true;
+        }
+    }
+
+    /** Correct yaw about gravity, then tilt along the reference object's vertical circle. */
+    static final class Alignment {
+        private static final double MIN_HORIZONTAL = 0.05;
+        private double yawSin, yawCos, pitchSin, pitchCos, axisEast, axisNorth;
+        private boolean aligned;
+
+        boolean set(double[] observed, Point reference) {
+            double observedHorizontal = hypot(observed[0], observed[1]);
+            double referenceHorizontal = hypot(reference.east, reference.north);
+            if (observedHorizontal < MIN_HORIZONTAL * hypot(observedHorizontal, observed[2])
+                    || referenceHorizontal < MIN_HORIZONTAL) return false;
+            double azimuth = atan2(reference.east, reference.north);
+            double yaw = azimuth - atan2(observed[0], observed[1]);
+            double tilt = atan2(reference.up, referenceHorizontal) - atan2(observed[2], observedHorizontal);
+            yawSin = sin(yaw);
+            yawCos = cos(yaw);
+            pitchSin = sin(tilt);
+            pitchCos = cos(tilt);
+            axisEast = cos(azimuth);
+            axisNorth = -sin(azimuth);
+            aligned = true;
+            return true;
+        }
+
+        boolean applied() { return aligned; }
+
+        void reset() { aligned = false; }
+
+        void apply(double[] axes, double[] corrected) {
+            for (int row = 0; row < 9; row += 3) {
+                double east = yawCos * axes[row] + yawSin * axes[row + 1];
+                double north = yawCos * axes[row + 1] - yawSin * axes[row];
+                double up = axes[row + 2];
+                double along = (axisEast * east + axisNorth * north) * (1 - pitchCos);
+                corrected[row] = pitchCos * east + pitchSin * axisNorth * up + along * axisEast;
+                corrected[row + 1] = pitchCos * north - pitchSin * axisEast * up + along * axisNorth;
+                corrected[row + 2] = pitchCos * up + pitchSin * (axisEast * north - axisNorth * east);
+            }
+        }
+    }
+
     static final class Projection {
         private double halfWidth, halfHeight, focal;
         private double start, end;
@@ -122,6 +200,14 @@ final class SkyMath {
             if (point.visible) {
                 point.x = (float) (halfWidth + point.right / point.depth);
                 point.y = (float) (halfHeight + point.down / point.depth);
+            }
+        }
+
+        void directionAt(float x, float y, double[] axes, double[] direction) {
+            double right = (x - halfWidth) / focal;
+            double down = (y - halfHeight) / focal;
+            for (int i = 0; i < 3; i++) {
+                direction[i] = axes[6 + i] + right * axes[i] + down * axes[3 + i];
             }
         }
 

@@ -9,6 +9,8 @@ Point an Android phone at the night sky and switch on AR to trace constellation 
 3. The camera opens as soon as both setup checks are ready. Turn on AR and point at a recognizable bright star. If the app reports uncertain heading, step away from metal or magnets and move the phone slowly through a figure eight.
 4. Tap a star, line or label. Use **Read Entry** for the full article, then **Back** to return. Tap **AR On** to clear the overlay.
 
+When the Moon is visible, tap **Align Moon**, then tap the real Moon in the camera view. The app uses the predicted lunar position to correct heading and tilt for that observing session. Use **Moon Alignment** to align again or reset.
+
 The phone predicts where stars are from the clock, location and sensors. Clouds, city lights and a phone camera's sensitivity can hide real stars. The [pointing notes](docs/pointing.md) explain alignment limits and recovery.
 
 Both editions include all 88 constellations, 1,025 star profiles and the credits. Camera frames stay in the preview. A selected city or manually entered location stays in app storage. Device fixes remain in memory. See [city coverage and credits](docs/cities.md).

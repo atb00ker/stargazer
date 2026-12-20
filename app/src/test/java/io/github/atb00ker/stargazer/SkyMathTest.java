@@ -133,4 +133,59 @@ public class SkyMathTest {
         assertTrue(pose.update(turn, start + 60_000_000, 0, 0));
         assertEquals(1, pose.axes[6], 0.00001);
     }
+
+    @Test public void panUsesThePoseAtCaptureTimeInsteadOfTheLatestHeading() {
+        SkyMath.PoseHistory history = new SkyMath.PoseHistory();
+        long firstFrame = 1_000_000_000L;
+        long nextFrame = firstFrame + 120_000_000L;
+        history.add(NORTH, firstFrame);
+        double turn = toRadians(30);
+        float[] turnedEast = {(float) cos(turn), 0, (float) -sin(turn),
+                (float) -sin(turn), 0, (float) -cos(turn), 0, 1, 0};
+        history.add(turnedEast, nextFrame);
+        projection.configure(400, 400, 90, 90, 0);
+
+        assertTrue(history.cameraAxesAt(firstFrame + 5_000_000L, 0, 0, axes));
+        assertEquals(200, project(0, 1, 0).x, 0.001);
+        assertTrue(history.cameraAxesAt(nextFrame - 5_000_000L, 0, 0, axes));
+        assertEquals(200 - 200 * tan(turn), project(0, 1, 0).x, 0.001);
+        assertTrue(history.cameraAxesAt(nextFrame, 0, 1, axes));
+        assertEquals(200 - 200 * tan(turn), project(0, 1, 0).y, 0.001);
+        assertFalse(history.cameraAxesAt(firstFrame - 100_000_000L, 0, 0, axes));
+        history.clear();
+        assertFalse(history.cameraAxesAt(nextFrame, 0, 0, axes));
+    }
+
+    @Test public void moonAlignmentMatchesTheTapAndStillTracksTheSkyAfterTurning() {
+        SkyMath.Alignment alignment = new SkyMath.Alignment();
+        SkyMath.cameraAxes(NORTH, 0, 0, axes);
+        projection.configure(400, 400, 90, 90, 0);
+        double[] ray = new double[3];
+        projection.directionAt(235, 146, axes, ray);
+        double bearing = toRadians(115);
+        double elevation = toRadians(36);
+        SkyMath.Point target = new SkyMath.Point();
+        target.east = sin(bearing) * cos(elevation);
+        target.north = cos(bearing) * cos(elevation);
+        target.up = sin(elevation);
+        assertTrue(alignment.set(ray, target));
+        double[] corrected = new double[9];
+        alignment.apply(axes, corrected);
+        projection.project(target, corrected);
+        assertTrue(target.visible);
+        assertEquals(235, target.x, 0.001);
+        assertEquals(146, target.y, 0.001);
+
+        // Turning to the right should still move the Moon to the left.
+        SkyMath.cameraAxes(NORTH, 15, 0, axes);
+        alignment.apply(axes, corrected);
+        projection.project(target, corrected);
+        assertTrue(target.visible);
+        assertTrue(target.x < 200);
+        alignment.reset();
+        assertFalse(alignment.applied());
+        target.east = target.north = 0;
+        target.up = 1;
+        assertFalse(alignment.set(ray, target));
+    }
 }

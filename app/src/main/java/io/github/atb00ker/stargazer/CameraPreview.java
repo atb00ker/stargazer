@@ -3,6 +3,7 @@ package io.github.atb00ker.stargazer;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Matrix;
+import android.graphics.Rect;
 import android.graphics.SurfaceTexture;
 import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraCaptureSession;
@@ -10,6 +11,8 @@ import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraDevice;
 import android.hardware.camera2.CameraManager;
 import android.hardware.camera2.CaptureRequest;
+import android.hardware.camera2.CaptureResult;
+import android.hardware.camera2.TotalCaptureResult;
 import android.hardware.camera2.params.StreamConfigurationMap;
 import android.os.Handler;
 import android.os.Looper;
@@ -23,6 +26,7 @@ import java.util.Collections;
 final class CameraPreview implements TextureView.SurfaceTextureListener {
     interface Listener {
         void lens(double horizontal, double vertical, int rotation);
+        void frame(long timestamp);
         void status(String message, boolean retry);
     }
 
@@ -40,8 +44,9 @@ final class CameraPreview implements TextureView.SurfaceTextureListener {
     private int generation;
     private Size stream;
     private int orientation;
-    private double horizontal;
-    private double vertical;
+    private PreviewLens lens;
+    private boolean realtime;
+    private boolean hasVideoStabilization;
 
     CameraPreview(Context context, TextureView view, Listener listener) {
         this.view = view;
@@ -112,7 +117,11 @@ final class CameraPreview implements TextureView.SurfaceTextureListener {
                 stream = selectStream(sizes);
                 Integer sensorOrientation = info.get(CameraCharacteristics.SENSOR_ORIENTATION);
                 orientation = sensorOrientation != null ? sensorOrientation : 90;
-                estimateLens(info);
+                Integer source = info.get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE);
+                realtime = source != null && source == CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME;
+                int[] stabilization = info.get(CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES);
+                hasVideoStabilization = stabilization != null && stabilization.length > 1;
+                lens = estimateLens(info);
                 int attempt = ++generation;
                 opening = true;
                 listener.status("Opening camera…", false);
@@ -154,20 +163,36 @@ final class CameraPreview implements TextureView.SurfaceTextureListener {
         return best;
     }
 
-    private void estimateLens(CameraCharacteristics info) {
+    private PreviewLens estimateLens(CameraCharacteristics info) {
         SizeF sensor = info.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE);
+        Rect active = info.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE);
+        Size pixels = info.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE);
         float[] focal = info.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS);
-        double aspect = (double) stream.getWidth() / stream.getHeight();
-        if (sensor == null || focal == null || focal.length == 0 || focal[0] <= 0) {
-            horizontal = 60;
-            vertical = Math.toDegrees(2 * Math.atan(Math.tan(Math.PI / 6) / aspect));
-            return;
+        double width = sensor == null ? 0 : sensor.getWidth();
+        double height = sensor == null ? 0 : sensor.getHeight();
+        if (active != null && pixels != null && pixels.getWidth() > 0 && pixels.getHeight() > 0) {
+            width *= (double) active.width() / pixels.getWidth();
+            height *= (double) active.height() / pixels.getHeight();
         }
-        double width = Math.min(sensor.getWidth(), sensor.getHeight() * aspect);
-        double height = width / aspect;
-        horizontal = Math.toDegrees(2 * Math.atan(width / (2 * focal[0])));
-        vertical = Math.toDegrees(2 * Math.atan(height / (2 * focal[0])));
+        return new PreviewLens((double) stream.getWidth() / stream.getHeight(),
+                width, height,
+                active == null ? 0 : active.width(), active == null ? 0 : active.height(),
+                focal == null || focal.length == 0 ? 0 : focal[0]);
     }
+
+    private final CameraCaptureSession.CaptureCallback captures = new CameraCaptureSession.CaptureCallback() {
+        @Override public void onCaptureCompleted(CameraCaptureSession source, CaptureRequest request,
+                                                  TotalCaptureResult result) {
+            if (source != session || parked || !requested) return;
+            // Use the result and active array of the same logical preview stream.
+            Float focal = result.get(CaptureResult.LENS_FOCAL_LENGTH);
+            Rect crop = result.get(CaptureResult.SCALER_CROP_REGION);
+            if (lens.update(focal == null ? 0 : focal, crop == null ? 0 : crop.width(),
+                    crop == null ? 0 : crop.height())) {
+                transform();
+            }
+        }
+    };
 
     @SuppressWarnings("deprecation")
     private void configure(int attempt) {
@@ -182,6 +207,11 @@ final class CameraPreview implements TextureView.SurfaceTextureListener {
         try {
             CaptureRequest.Builder request = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
             request.addTarget(surface);
+            // Keep the image tied to the lens rather than digitally moving it during turns.
+            if (hasVideoStabilization) {
+                request.set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
+                        CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF);
+            }
             repeating = request.build();
             device.createCaptureSession(Collections.singletonList(surface), new CameraCaptureSession.StateCallback() {
                 @Override public void onConfigured(CameraCaptureSession configured) {
@@ -204,7 +234,7 @@ final class CameraPreview implements TextureView.SurfaceTextureListener {
 
     private void repeat() {
         try {
-            session.setRepeatingRequest(repeating, null, main);
+            session.setRepeatingRequest(repeating, captures, main);
             listener.status("", false);
         } catch (CameraAccessException | IllegalStateException failure) {
             fail("Preview interrupted. Tap to retry.");
@@ -230,7 +260,7 @@ final class CameraPreview implements TextureView.SurfaceTextureListener {
         matrix.postRotate(-view.getDisplay().getRotation() * 90);
         matrix.postTranslate(width / 2, height / 2);
         view.setTransform(matrix);
-        listener.lens(horizontal, vertical, rotation);
+        listener.lens(lens.horizontal, lens.vertical, rotation);
     }
 
     @Override public void onSurfaceTextureAvailable(SurfaceTexture texture, int width, int height) {
@@ -243,5 +273,9 @@ final class CameraPreview implements TextureView.SurfaceTextureListener {
         release();
         return true;
     }
-    @Override public void onSurfaceTextureUpdated(SurfaceTexture texture) { }
+    @Override public void onSurfaceTextureUpdated(SurfaceTexture texture) {
+        if (requested && !parked && session != null) {
+            listener.frame(realtime ? texture.getTimestamp() : 0);
+        }
+    }
 }
