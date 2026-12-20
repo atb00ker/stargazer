@@ -21,6 +21,7 @@ final class Pointing implements SensorEventListener {
     private static final String UNAVAILABLE =
             "Pointing unavailable. You can still use the camera and guide.";
     private final SkyMath.Pose pose = new SkyMath.Pose();
+    private final SkyMath.PoseHistory history = new SkyMath.PoseHistory();
     private final SensorManager manager;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Supplier<Display> display;
@@ -76,10 +77,16 @@ final class Pointing implements SensorEventListener {
         return running && pose.fresh(SystemClock.elapsedRealtimeNanos());
     }
 
+    boolean cameraAxesAt(long frameTime, double[] frameAxes) {
+        Display screen = display.get();
+        return screen != null && history.cameraAxesAt(frameTime, declination, screen.getRotation(), frameAxes);
+    }
+
     private void suppress(String reason) {
         handler.removeCallbacks(timeout);
         gravityTime = magneticTime = 0;
         pose.reset();
+        history.clear();
         report(reason);
         redraw.run();
     }
@@ -136,6 +143,7 @@ final class Pointing implements SensorEventListener {
         if (screen == null || !pose.update(matrix, event.timestamp, declination, screen.getRotation())) {
             return;
         }
+        history.add(matrix, event.timestamp);
         handler.removeCallbacks(timeout);
         handler.postDelayed(timeout, 1000);
         report("");

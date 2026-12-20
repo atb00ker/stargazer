@@ -20,8 +20,11 @@ final class SkyDetails {
 
     static LinearLayout heading(MainActivity activity, Catalog catalog, String id) {
         Catalog.Constellation constellation = catalog.constellationIndex.get(id);
+        boolean moon = SkyView.MOON.equals(id);
         String detail;
-        if (constellation != null) {
+        if (moon) {
+            detail = "Predicted from your location and time";
+        } else if (constellation != null) {
             detail = constellation.name + " · " + constellation.abbreviation;
         } else {
             Catalog.Star star = catalog.starIndex.get(Integer.parseInt(id));
@@ -33,13 +36,13 @@ final class SkyDetails {
         LinearLayout row = new LinearLayout(activity);
         row.setGravity(Gravity.CENTER_VERTICAL);
         ImageView symbol = new ImageView(activity);
-        symbol.setImageDrawable(Ui.icon(activity, constellation == null ? "star" : "constellation",
+        symbol.setImageDrawable(Ui.icon(activity, moon ? "moon" : constellation == null ? "star" : "constellation",
                 Ui.ACCENT, 25));
         row.addView(symbol);
         LinearLayout labels = new LinearLayout(activity);
         labels.setOrientation(LinearLayout.VERTICAL);
         labels.setPaddingRelative(activity.dp(12), 0, activity.dp(8), 0);
-        TextView title = activity.text(catalog.title(id), 18);
+        TextView title = activity.text(moon ? SkyView.MOON : catalog.title(id), 18);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         labels.addView(title);
         TextView subtitle = activity.text(detail, 14);

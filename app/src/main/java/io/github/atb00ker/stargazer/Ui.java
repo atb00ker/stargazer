@@ -203,6 +203,12 @@ final class Ui {
                     line(4,15, 9,8, 14,13, 20,5); line(14,13, 19,19);
                     circle(4,15,1.3f); circle(9,8,1.3f); circle(14,13,1.3f);
                     circle(20,5,1.3f); circle(19,19,1.3f); break;
+                case "moon":
+                    path.moveTo(13,3);
+                    path.cubicTo(2,2,0,18,10,21);
+                    path.cubicTo(15,23,20,20,22,15);
+                    path.cubicTo(14,18,7,10,13,3);
+                    break;
                 case "star":
                     path.moveTo(12,2);
                     path.quadTo(13,11,22,12); path.quadTo(13,13,12,22);

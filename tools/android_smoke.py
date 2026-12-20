@@ -249,6 +249,7 @@ def main(apk, gps_probe_apk=None, streaming=False, retry=False):
     find("Close", tap=True)
     find("AR off", tap=True)
     find("AR on")
+    find("Align Moon", view_class=button)
     find("Field guide", tap=True)
     find("Find a constellation or star", tap=True)
     adb("shell", "input", "text", "Orion")
