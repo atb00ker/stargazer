@@ -27,6 +27,7 @@ final class GuideReading {
 
     static final class Story {
         final String recording;
+        final String positionKey;
         final String title;
         final String body;
         final boolean chapter;
@@ -36,6 +37,7 @@ final class GuideReading {
         Story(String[] fields) {
             recording = fields[0] + "-" + fields[1];
             chapter = fields[1].equals("chapter");
+            positionKey = chapter ? recording + "-" + Integer.toHexString(fields[3].hashCode()) : recording;
             title = fields[2];
             body = fields[3].replace("\\n", "\n");
             source = fields[4];

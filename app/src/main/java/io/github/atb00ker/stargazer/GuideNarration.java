@@ -32,8 +32,8 @@ final class GuideNarration {
         positions = activity.getSharedPreferences("narration_positions", Context.MODE_PRIVATE);
     }
 
-    View control(String recording) {
-        return new Controls(recording);
+    View control(String recording, String positionKey) {
+        return new Controls(recording, positionKey);
     }
 
     void pause() {
@@ -42,11 +42,16 @@ final class GuideNarration {
 
     private static String clock(int milliseconds) {
         int seconds = milliseconds / 1000;
+        if (seconds >= 3600) {
+            return String.format(Locale.getDefault(), "%d:%02d:%02d",
+                    seconds / 3600, seconds / 60 % 60, seconds % 60);
+        }
         return String.format(Locale.getDefault(), "%d:%02d", seconds / 60, seconds % 60);
     }
 
     private final class Controls extends LinearLayout implements SeekBar.OnSeekBarChangeListener {
         private final String recording;
+        private final String positionKey;
         private final Button play;
         private final Button rewind;
         private final Button forward;
@@ -73,9 +78,10 @@ final class GuideNarration {
         private int queued = -1;
         private final Runnable tick = this::updateClock;
 
-        Controls(String recording) {
+        Controls(String recording, String positionKey) {
             super(activity);
             this.recording = recording;
+            this.positionKey = positionKey;
             setOrientation(VERTICAL);
             setPadding(activity.dp(14), 0, activity.dp(14), activity.dp(10));
             setBackground(activity.panel(MainActivity.SURFACE, 16));
@@ -182,7 +188,7 @@ final class GuideNarration {
             duration.setText(clock(length));
             duration.setContentDescription("Recording Duration " + duration.getText());
             ready(true);
-            int saved = positions.getInt(recording, 0);
+            int saved = positions.getInt(positionKey, 0);
             position(saved > 0 && saved < length ? saved : 0);
             started = seek.getProgress() != 0;
             if (started) seekTo(seek.getProgress());
@@ -325,8 +331,8 @@ final class GuideNarration {
         }
 
         private void savePosition() {
-            if (positions.getInt(recording, 0) != seek.getProgress()) {
-                positions.edit().putInt(recording, seek.getProgress()).apply();
+            if (positions.getInt(positionKey, 0) != seek.getProgress()) {
+                positions.edit().putInt(positionKey, seek.getProgress()).apply();
             }
         }
 

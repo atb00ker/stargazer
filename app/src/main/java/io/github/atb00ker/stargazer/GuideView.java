@@ -462,12 +462,12 @@ final class GuideView extends LinearLayout {
         reading.addView(scroll, new LayoutParams(-1, 0, 1));
         LayoutParams player = new LayoutParams(-1, -2);
         player.setMargins(activity.dp(16), activity.dp(8), activity.dp(16), activity.dp(12));
-        reading.addView(narration.control(story.recording), player);
+        reading.addView(narration.control(story.recording, story.positionKey), player);
         Page chapter = new Page(constellation.latin, reading, scroll);
         if (story.chapter) {
-            chapter.chapterKey = story.recording;
+            chapter.chapterKey = story.positionKey;
             chapter.sections = sections;
-            chapter.scrollPosition = bookmarks.getInt(story.recording, 0);
+            chapter.scrollPosition = bookmarks.getInt(story.positionKey, 0);
         }
         show(chapter, true);
     }
@@ -476,7 +476,7 @@ final class GuideView extends LinearLayout {
         LinearLayout article = articleLayout();
         TextView start = paragraph(article, "Find Your First Star", 21);
         Ui.leading(start, "compass");
-        paragraph(article, "Set your observing location on the setup screen and select Open Camera. "
+        paragraph(article, "Allow camera access and set your observing location. The camera opens automatically. "
                 + "Point the rear camera at the sky and turn on AR. Move away from magnets and metal, then give the compass a moment to settle.", 17);
         paragraph(article, "Start with a bright star near the middle of the screen. "
                 + "Tap a ring to identify a star or a line to explore its constellation.", 17);
