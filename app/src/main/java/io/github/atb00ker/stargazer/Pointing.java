@@ -82,6 +82,11 @@ final class Pointing implements SensorEventListener {
         return screen != null && history.cameraAxesAt(frameTime, declination, screen.getRotation(), frameAxes);
     }
 
+    boolean stationaryAxes(long now, double[] result) {
+        Display screen = display.get();
+        return screen != null && history.stationaryAxes(now, declination, screen.getRotation(), result);
+    }
+
     private void suppress(String reason) {
         handler.removeCallbacks(timeout);
         gravityTime = magneticTime = 0;

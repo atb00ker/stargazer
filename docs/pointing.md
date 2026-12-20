@@ -24,9 +24,19 @@ The Moon's geometric topocentric position uses the leading periodic terms in Mee
 
 With AR on, choose **Align Moon** and tap the actual lunar disk in the preview. This compares the direction at the tap with the predicted position to correct heading and tilt for the current observing session. One object cannot determine rotation around the line of sight. The phone still measures that rotation. For best results, choose the Moon well above the horizon and away from directly overhead. Change the observing location, return to setup or choose **Moon Alignment** and **Reset Alignment** to clear the adjustment.
 
+## Automatic Sky Tracking
+
+The switch in **Settings** is off by default. Enabling it allows foreground AR to request a second Camera2 stream with the same aspect as the preview. The app samples brightness up to 2.5 times per second, skips frames while busy and reduces the sampling rate on slow devices. Unsupported streams or repeated processing overruns return to ordinary preview. The app saves the preference only. The analysis buffer stays in memory and is released on exit.
+
+The matcher works in camera sensor coordinates before the display crop. It uses the orientation at capture time, including manual alignment. For unknown camera clocks it waits for 300 ms of stable orientation. It tests compact points against the angular separations of the brightest predicted stars and requires a distinct fit with at least three non-collinear matches. A lunar candidate must be near its predicted position and fit its apparent size and phase. A plain bright disk without supporting stars is insufficient. A faint crescent, blown highlights, clouds, lens distortion or city lights can prevent a match. Streetlights and windows can still fool a camera, so verify against a known object.
+
+Three consistent samples establish a correction in the local sky frame. Corrections are limited to six degrees and ease in at up to three degrees per second. Predictions always start from sensor and manual pointing so the correction cannot compound. On losing the match the app holds the last correction for five seconds, then eases back. Starting manual alignment drops the automatic correction. After a tap the tracker can refine the new reference. Turning tracking off preserves the manual adjustment.
+
+This is a local refinement. To recover from larger heading errors, calibrate the compass and use **Moon**. A ceiling fixture moves relative to the sky when the observer changes position and cannot serve as a reliable celestial reference.
+
 ## Reproduce the numerical checks
 
-Run `./gradlew :app:testOfflineDebugUnitTest --tests '*SkyMathTest' --tests '*PreviewLensTest' --tests '*LunarPositionTest'`. The independent fixtures use PyEphem 4.2.1 with pressure and elevation set to zero. The star fixtures use fixed J2000.0 coordinates and a 0.03° per-angle tolerance. The Moon fixtures use a 0.1° tolerance in angular separation. These tolerances apply to the calculations. The field protocol measures actual camera alignment, jitter and lag. [PyEphem](https://rhodesmill.org/pyephem/quick.html) · [Field protocol](performance.md)
+Run `./gradlew :app:testOfflineDebugUnitTest --tests '*SkyMathTest' --tests '*PreviewLensTest' --tests '*LunarPositionTest' --tests '*SkyMatcherTest' --tests '*SkyTrackingTest' --tests '*CameraPreviewTest'`. The independent fixtures use PyEphem 4.2.1 with pressure and elevation set to zero. The star fixtures use fixed J2000.0 coordinates and a 0.03° per-angle tolerance. The Moon fixtures use a 0.1° tolerance in angular separation. These tolerances apply to the calculations. The field protocol measures actual camera alignment, jitter and lag. [PyEphem](https://rhodesmill.org/pyephem/quick.html) · [Field protocol](performance.md)
 
 | Star | UTC | Latitude | Longitude | Altitude | True azimuth |
 | --- | --- | ---: | ---: | ---: | ---: |

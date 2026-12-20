@@ -9,6 +9,11 @@ final class LunarPosition {
     // Meeus, Astronomical Algorithms (2nd ed.), ch. 47, leading terms of tables 47.A/B.
     // Arguments are mean ecliptic coordinates of date, unlike the J2000 star catalog.
     static void locate(long utcMillis, double latitude, double longitude, SkyMath.Point point) {
+        locate(utcMillis, latitude, longitude, point, null);
+    }
+
+    static void locate(long utcMillis, double latitude, double longitude, SkyMath.Point point,
+                       double[] appearance) {
         double days = utcMillis / 86400000.0 - 10957.5;
         // Approximate TT - UTC for contemporary dates. Use UTC for Earth rotation.
         double centuries = (days + 69.184 / 86400) / 36525;
@@ -60,6 +65,14 @@ final class LunarPosition {
         radial -= radius * cosine;
         polar -= radius * (1 - flatteningTerm) * sine;
         double length = sqrt(east * east + radial * radial + polar * polar);
+        if (appearance != null) {
+            // Angular diameter in radians and illuminated fraction (Meeus ch. 48).
+            appearance[0] = 2 * asin(1737.4 / length);
+            double phase = PI - elongation + toRadians(-6.289 * sin(lunar) + 2.100 * sin(solar)
+                    - 1.274 * sin(twice - lunar) - 0.658 * sin(twice)
+                    - 0.214 * sin(2 * lunar) - 0.110 * sin(elongation));
+            appearance[1] = (1 + cos(phase)) / 2;
+        }
         point.east = east / length;
         point.north = (polar * cosine - radial * sine) / length;
         point.up = (radial * cosine + polar * sine) / length;

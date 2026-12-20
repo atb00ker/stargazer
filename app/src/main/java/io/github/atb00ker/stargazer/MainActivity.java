@@ -24,6 +24,9 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.content.res.ColorStateList;
 
 import java.io.IOException;
 
@@ -42,6 +45,7 @@ public final class MainActivity extends Activity {
     private SkyView sky;
     private CameraPreview camera;
     private Button toggle;
+    private boolean automaticTracking, analysisUnavailable;
     private String locationName;
     private LinearLayout cameraNotice;
     private Button cameraAction;
@@ -116,6 +120,15 @@ public final class MainActivity extends Activity {
             @Override public void frame(long timestamp) {
                 sky.cameraFrame(timestamp);
             }
+            @Override public void analyze(byte[] y, int width, int height, long timestamp) {
+                sky.analyze(y, width, height, timestamp);
+            }
+            @Override public void analysisUnavailable() {
+                analysisUnavailable = true;
+                sky.setTracking(false);
+                Toast.makeText(MainActivity.this, "Automatic tracking unavailable. Using phone sensors.",
+                        Toast.LENGTH_LONG).show();
+            }
             @Override public void status(String message, boolean retry) {
                 cameraReady = message.isEmpty();
                 cameraStatus.setText(message);
@@ -185,11 +198,11 @@ public final class MainActivity extends Activity {
             if (augment && !havingLocation) chooseLocation();
         });
         addControl(controls, toggle, "constellation", 0);
-        addControl(controls, button("Location", this::chooseLocation), "pin", 8);
-        addControl(controls, button("Field Guide", () -> showGuide(null)), "book", 8);
+
         moonAction = button("Moon", this::moonAlignmentAction);
         moonAction.setContentDescription("Align Moon");
         addControl(controls, moonAction, "moon", 8);
+        addControl(controls, button("Settings", this::showCameraSettings), "settings", 8);
         hideControls = Ui.iconButton(this, "down", "Hide Camera Controls", () -> setControlsHidden(true));
         LinearLayout.LayoutParams hideParams = new LinearLayout.LayoutParams(dp(48), -1);
         hideParams.setMarginStart(dp(8));
@@ -202,6 +215,7 @@ public final class MainActivity extends Activity {
         root.addView(setup, fill());
         deviceLocation = new DeviceLocation(this, main);
         var prefs = getPreferences(MODE_PRIVATE);
+        automaticTracking = prefs.getBoolean("automaticTracking", false);
         if (prefs.contains("latitude")) {
             setLocation(Double.longBitsToDouble(prefs.getLong("latitude", 0)),
                     Double.longBitsToDouble(prefs.getLong("longitude", 0)),
@@ -345,7 +359,12 @@ public final class MainActivity extends Activity {
         toggle.setText(augment ? "AR On" : "AR Off");
         toggle.setSelected(augment);
         styleButton(toggle, augment);
-        boolean active = cameraMode && augment && havingLocation && cameraReady && resumed && guide == null && locationPicker == null && catalog != null;
+        boolean requested = cameraMode && augment && havingLocation && resumed && guide == null
+                && locationPicker == null && catalog != null;
+        boolean active = requested && cameraReady;
+        boolean tracking = requested && automaticTracking && !analysisUnavailable;
+        sky.setTracking(tracking && active);
+        camera.setAnalysis(tracking);
         sky.setVisibility(active ? View.VISIBLE : View.GONE);
         moonAction.setEnabled(active);
         moonAction.setAlpha(active ? 1f : 0.55f);
@@ -429,6 +448,81 @@ public final class MainActivity extends Activity {
         moonAction.setContentDescription(description);
         moonAction.setTooltipText(description);
         moonAction.setCompoundDrawables(null, Ui.icon(this, icon, PAPER, 21), null, null);
+    }
+
+    private void showCameraSettings() {
+        finishMoonAlignment();
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(body);
+        Dialog dialog = Ui.sheet(this, "Settings", scroll);
+
+        Switch tracking = new Switch(this);
+        tracking.setText("Automatic Sky Tracking");
+        tracking.setTextColor(PAPER);
+        tracking.setTextSize(16);
+        tracking.setTypeface(Typeface.DEFAULT_BOLD);
+        tracking.setSwitchPadding(dp(8));
+        tracking.setMinHeight(dp(48));
+        int[][] states = {{android.R.attr.state_checked}, {}};
+        tracking.setThumbTintList(new ColorStateList(states, new int[]{Ui.ACCENT, MUTED}));
+        tracking.setTrackTintList(new ColorStateList(states, new int[]{0xff3976a7, Ui.RULE}));
+        tracking.setChecked(automaticTracking);
+        body.addView(tracking, new LinearLayout.LayoutParams(-1, -2));
+        TextView detail = text("", 14);
+        detail.setTextColor(MUTED);
+        detail.setLineSpacing(dp(2), 1);
+        detail.setPadding(0, 0, 0, dp(8));
+        body.addView(detail);
+        Runnable describe = new Runnable() {
+            @Override public void run() {
+                detail.removeCallbacks(this);
+                String message;
+                if (!automaticTracking) {
+                    message = "Uses the Moon and stars to refine alignment on this phone. May use more battery.";
+                } else if (analysisUnavailable) {
+                    message = "Using phone sensors. Switch tracking off and on to retry.";
+                } else if (!augment) {
+                    message = "Turn on AR to start matching the Moon and stars.";
+                } else if (sky.trackingLocked()) {
+                    message = "Alignment refined using the camera.";
+                } else {
+                    message = "Waiting for a clear match. Hold the phone steady with the Moon or bright stars in view.";
+                }
+                if (!message.contentEquals(detail.getText())) detail.setText(message);
+                if (automaticTracking && dialog.isShowing()) detail.postDelayed(this, 1000);
+            }
+        };
+        dialog.setOnDismissListener(ignored -> detail.removeCallbacks(describe));
+        tracking.setOnCheckedChangeListener((view, enabled) -> {
+            automaticTracking = enabled;
+            analysisUnavailable = false;
+            getPreferences(MODE_PRIVATE).edit().putBoolean("automaticTracking", enabled).apply();
+            updateOverlay();
+            describe.run();
+        });
+        settingsLink(body, "Location", "pin", () -> {
+            dialog.dismiss();
+            chooseLocation();
+        });
+        settingsLink(body, "Field Guide", "book", () -> {
+            dialog.dismiss();
+            showGuide(null);
+        });
+        dialog.show();
+        describe.run();
+    }
+
+    private void settingsLink(LinearLayout body, String label, String icon, Runnable action) {
+        Button link = button(label, action);
+        link.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        link.setCompoundDrawablesRelative(Ui.icon(this, icon, PAPER, 21), null,
+                Ui.icon(this, "right", MUTED, 16), null);
+        link.setCompoundDrawablePadding(dp(12));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.topMargin = dp(10);
+        body.addView(link, params);
     }
 
     private void chooseLocation() {

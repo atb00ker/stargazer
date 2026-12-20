@@ -30,3 +30,9 @@ Record build SHA, Android build, hardware, ambient temperature and observing con
 Run two 15-minute sessions, one with AR off and one with AR on. Repeat the same 30-second sweep and pause pattern for ten minutes, spend three minutes browsing the guide and spend two minutes back in the camera. Save Android frame timing, periodic memory, first and final thermal and battery readings, APK bytes and installed size. Alternate session order on repeat. Compare frame times from equivalent camera intervals at the start and end.
 
 Observe at least three known stars at different azimuths and elevations. Use timestamps, identifiable preview points and the effective field of view to convert marker displacement to angles. Measure stationary jitter with the phone fixed, then record lag during a slow pan against the same visible star. Repeat with compass interference and verify recovery separately. Keep observation coordinates out of public logs.
+
+## Automatic tracking comparison
+
+Repeat the AR session with **Settings → Automatic Sky Tracking** enabled. Keep the scene, brightness and sweep pattern comparable. Record whether Settings reports a match, a wait or a fallback. Compare all targets above with ordinary AR. Confirm the analysis workers stop when tracking or AR is off, the guide opens or the phone is locked.
+
+Use a steady mount for center, edge and return-to-start measurements. Measure angular error on an independent star before and after each lock. Try stars alone, partial and full Moon, manual alignment followed by automatic refinement, and a slow sweep away and back. Include streetlights, windows, headlight glare, cloud and a blank indoor ceiling. Count false locks separately from missed matches. Verify that losing sight of the sky causes a smooth return to sensor pointing. Record hardware, conditions and aggregate results without images or location.
