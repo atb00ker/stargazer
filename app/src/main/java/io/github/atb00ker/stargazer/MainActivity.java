@@ -47,10 +47,13 @@ public final class MainActivity extends Activity {
     private Button cameraAction;
     private TextView cameraStatus;
     private TextView skyStatus;
-    private LinearLayout moonControls;
+    private LinearLayout cameraControls;
+    private View revealControls;
+    private Button hideControls;
     private TextView moonHint;
     private Button moonAction;
     private boolean selectingMoon;
+    private boolean controlsHidden;
     private LinearLayout card;
     private GuideView guide;
     private Catalog catalog;
@@ -97,11 +100,14 @@ public final class MainActivity extends Activity {
             Toast.makeText(this, applied ? "Sky aligned to the Moon."
                     : "Keep the Moon away from directly overhead and try again.", Toast.LENGTH_SHORT).show();
         });
-        sky.setStatusListener(message -> {
-            skyStatus.setText(message);
-            skyStatus.setVisibility(message.isEmpty() || !augment || !havingLocation ? View.GONE : View.VISIBLE);
-        });
+        sky.setStatusListener(this::showSkyStatus);
         cameraScreen.addView(sky, fill());
+        revealControls = new View(this);
+        revealControls.setContentDescription("Show Camera Controls");
+        revealControls.setFocusable(true);
+        revealControls.setOnClickListener(view -> setControlsHidden(false));
+        revealControls.setVisibility(View.GONE);
+        cameraScreen.addView(revealControls, fill());
         camera = new CameraPreview(this, preview, new CameraPreview.Listener() {
             @Override public void lens(double horizontal, double vertical, int rotation) {
                 sky.setCameraFov(horizontal, vertical);
@@ -148,26 +154,17 @@ public final class MainActivity extends Activity {
         cameraMessage.setMargins(dp(24), 0, dp(24), 0);
         cameraScreen.addView(cameraNotice, cameraMessage);
 
-        LinearLayout bottom = new LinearLayout(this);
-        bottom.setOrientation(LinearLayout.VERTICAL);
-        bottom.setPadding(dp(16), 0, dp(16), dp(12));
-        moonControls = new LinearLayout(this);
-        moonControls.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        cameraControls = new LinearLayout(this);
+        cameraControls.setOrientation(LinearLayout.VERTICAL);
+        cameraControls.setPadding(dp(12), 0, dp(12), dp(12));
         moonHint = text("Tap the real Moon in the camera view.", 15);
         moonHint.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         moonHint.setPadding(dp(12), dp(8), dp(12), dp(8));
         moonHint.setBackground(panel(SURFACE, 12));
         moonHint.setVisibility(View.GONE);
-        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(0, -2, 1);
-        hintParams.setMarginEnd(dp(8));
-        moonControls.addView(moonHint, hintParams);
-        moonAction = button("Align Moon", this::moonAlignmentAction);
-        Ui.leading(moonAction, "moon");
-        moonControls.addView(moonAction, new LinearLayout.LayoutParams(-2, -2));
-        LinearLayout.LayoutParams moonParams = new LinearLayout.LayoutParams(-1, -2);
-        moonParams.bottomMargin = dp(6);
-        bottom.addView(moonControls, moonParams);
-        moonControls.setVisibility(View.GONE);
+        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(-1, -2);
+        hintParams.bottomMargin = dp(8);
+        cameraControls.addView(moonHint, hintParams);
         card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(panel(SURFACE, 20));
@@ -175,7 +172,7 @@ public final class MainActivity extends Activity {
         card.setVisibility(View.GONE);
         LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(-1, -2);
         cardParams.bottomMargin = dp(8);
-        bottom.addView(card, cardParams);
+        cameraControls.addView(card, cardParams);
 
         LinearLayout controls = new LinearLayout(this);
         controls.setBaselineAligned(false);
@@ -188,10 +185,17 @@ public final class MainActivity extends Activity {
             if (augment && !havingLocation) chooseLocation();
         });
         addControl(controls, toggle, "constellation", 0);
-        addControl(controls, button("Location", this::chooseLocation), "pin", 5);
-        addControl(controls, button("Field Guide", () -> showGuide(null)), "book", 5);
-        bottom.addView(controls, new LinearLayout.LayoutParams(-1, -2));
-        cameraScreen.addView(bottom, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        addControl(controls, button("Location", this::chooseLocation), "pin", 8);
+        addControl(controls, button("Field Guide", () -> showGuide(null)), "book", 8);
+        moonAction = button("Moon", this::moonAlignmentAction);
+        moonAction.setContentDescription("Align Moon");
+        addControl(controls, moonAction, "moon", 8);
+        hideControls = Ui.iconButton(this, "down", "Hide Camera Controls", () -> setControlsHidden(true));
+        LinearLayout.LayoutParams hideParams = new LinearLayout.LayoutParams(dp(48), -1);
+        hideParams.setMarginStart(dp(8));
+        controls.addView(hideControls, hideParams);
+        cameraControls.addView(controls, new LinearLayout.LayoutParams(-1, -2));
+        cameraScreen.addView(cameraControls, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
 
         setup = new SetupView(this, this::requestCameraPermission, this::chooseLocation,
                 this::openCamera, () -> showGuide(null));
@@ -311,6 +315,7 @@ public final class MainActivity extends Activity {
         camera.stop();
         sky.resetMoonAlignment();
         clearCard();
+        setControlsHidden(false);
         cameraScreen.setVisibility(View.GONE);
         setup.setVisibility(View.VISIBLE);
         refreshSetup();
@@ -342,7 +347,8 @@ public final class MainActivity extends Activity {
         styleButton(toggle, augment);
         boolean active = cameraMode && augment && havingLocation && cameraReady && resumed && guide == null && locationPicker == null && catalog != null;
         sky.setVisibility(active ? View.VISIBLE : View.GONE);
-        moonControls.setVisibility(active ? View.VISIBLE : View.GONE);
+        moonAction.setEnabled(active);
+        moonAction.setAlpha(active ? 1f : 0.55f);
         if (active) {
             sky.start();
             sky.setSelection(selection);
@@ -352,9 +358,21 @@ public final class MainActivity extends Activity {
             String message = !augment ? "" : catalogFailed ? "The bundled sky catalog could not be opened."
                     : !havingLocation ? "Set an observing location to align the sky."
                     : catalog == null ? "Opening sky catalog…" : "";
-            skyStatus.setText(message);
-            skyStatus.setVisibility(message.isEmpty() ? View.GONE : View.VISIBLE);
+            showSkyStatus(message);
         }
+    }
+
+    private void showSkyStatus(CharSequence message) {
+        skyStatus.setText(message);
+        skyStatus.setVisibility(controlsHidden || !augment || message.length() == 0 ? View.GONE : View.VISIBLE);
+    }
+
+    private void setControlsHidden(boolean hidden) {
+        controlsHidden = hidden;
+        if (hidden) clearCard();
+        cameraControls.setVisibility(hidden ? View.GONE : View.VISIBLE);
+        revealControls.setVisibility(hidden ? View.VISIBLE : View.GONE);
+        showSkyStatus(skyStatus.getText());
     }
 
     private void moonAlignmentAction() {
@@ -366,15 +384,19 @@ public final class MainActivity extends Activity {
             LinearLayout actions = new LinearLayout(this);
             actions.setOrientation(LinearLayout.VERTICAL);
             Dialog sheet = Ui.sheet(this, "Moon Alignment", actions);
-            actions.addView(button("Align Again", () -> {
+            Button align = button("Align Again", () -> {
                 sheet.dismiss();
                 selectMoonInPreview();
-            }), new LinearLayout.LayoutParams(-1, -2));
+            });
+            styleButton(align, true);
+            actions.addView(align, new LinearLayout.LayoutParams(-1, -2));
+            LinearLayout.LayoutParams resetParams = new LinearLayout.LayoutParams(-1, -2);
+            resetParams.topMargin = dp(10);
             actions.addView(button("Reset Alignment", () -> {
                 sheet.dismiss();
                 sky.resetMoonAlignment();
                 finishMoonAlignment();
-            }), new LinearLayout.LayoutParams(-1, -2));
+            }), resetParams);
             sheet.show();
         }
     }
@@ -388,16 +410,25 @@ public final class MainActivity extends Activity {
         clearCard();
         selectingMoon = true;
         moonHint.setVisibility(View.VISIBLE);
-        moonAction.setText("Cancel");
-        Ui.leading(moonAction, "close");
+        setMoonControl("Cancel", "Cancel Moon Alignment", "close");
+        hideControls.setEnabled(false);
+        hideControls.setAlpha(0.55f);
     }
 
     private void finishMoonAlignment() {
         selectingMoon = false;
         sky.cancelMoonAlignment();
         moonHint.setVisibility(View.GONE);
-        moonAction.setText(sky.hasMoonAlignment() ? "Moon Alignment" : "Align Moon");
-        Ui.leading(moonAction, "moon");
+        setMoonControl("Moon", sky.hasMoonAlignment() ? "Moon Alignment" : "Align Moon", "moon");
+        hideControls.setEnabled(true);
+        hideControls.setAlpha(1f);
+    }
+
+    private void setMoonControl(String label, String description, String icon) {
+        moonAction.setText(label);
+        moonAction.setContentDescription(description);
+        moonAction.setTooltipText(description);
+        moonAction.setCompoundDrawables(null, Ui.icon(this, icon, PAPER, 21), null, null);
     }
 
     private void chooseLocation() {
@@ -595,6 +626,7 @@ public final class MainActivity extends Activity {
     @Override public void onBackPressed() {
         if (guide != null) guide.back();
         else if (selectingMoon) finishMoonAlignment();
+        else if (controlsHidden) setControlsHidden(false);
         else if (selection != null) clearCard();
         else if (cameraMode) {
             stayOnSetup = true;
@@ -646,8 +678,9 @@ public final class MainActivity extends Activity {
     }
 
     private void addControl(LinearLayout row, Button button, String icon, int gap) {
-        button.setTextSize(13);
-        button.setPadding(dp(3), dp(7), dp(3), dp(7));
+        button.setTextSize(12);
+        button.setMinimumHeight(dp(60));
+        button.setPadding(dp(2), dp(7), dp(2), dp(7));
         button.setCompoundDrawables(null, Ui.icon(this, icon, PAPER, 21), null, null);
         button.setCompoundDrawablePadding(dp(3));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -1, 1);

@@ -20,11 +20,17 @@ def adb(*arguments):
     return subprocess.check_output(["adb", "-e", *arguments], text=True, timeout=35).strip()
 
 
+def window():
+    if DUMP not in adb("shell", "uiautomator", "dump", DUMP):
+        return None
+    return ET.fromstring(adb("exec-out", "cat", DUMP))
+
+
 def find(label, tap=False, view_class=None, scroll=False, attempts=5):
     for _ in range(attempts):
-        if DUMP not in adb("shell", "uiautomator", "dump", DUMP):
+        tree = window()
+        if tree is None:
             continue
-        tree = ET.fromstring(adb("exec-out", "cat", DUMP))
         for node in tree.iter("node"):
             if view_class and node.get("class") != view_class:
                 continue
@@ -48,6 +54,27 @@ def find(label, tap=False, view_class=None, scroll=False, attempts=5):
 
 def back():
     adb("shell", "input", "keyevent", "4")
+
+
+def check_camera_controls(button):
+    labels = ("AR On", "Location", "Field Guide", "Align Moon", "Hide Camera Controls")
+    positions = [bounds(find(label, view_class=button)) for label in labels]
+    assert all(rect[1::2] == positions[0][1::2] for rect in positions), "Camera controls are not in one row"
+    assert all(left[2] < right[0] for left, right in zip(positions, positions[1:])), "Camera buttons touch"
+    find("Hide Camera Controls", tap=True, view_class=button)
+    reveal = find("Show Camera Controls")
+    tree = window()
+    assert tree is not None
+    assert not any(node.get("text") in labels or node.get("content-desc") in labels
+                   for node in tree.iter("node")), "Camera controls are still visible"
+    left, top, right, bottom = bounds(reveal)
+    adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+    find("Align Moon", view_class=button)
+    find("Hide Camera Controls", tap=True, view_class=button)
+    find("Show Camera Controls")
+    back()
+    find("AR On", view_class=button)
+    print("Camera controls passed spacing, tap-to-reveal and Back checks.")
 
 
 def timestamp(label):
@@ -249,7 +276,7 @@ def main(apk, gps_probe_apk=None, streaming=False, retry=False):
     find("Close", tap=True)
     find("AR off", tap=True)
     find("AR on")
-    find("Align Moon", view_class=button)
+    check_camera_controls(button)
     find("Field guide", tap=True)
     find("Find a constellation or star", tap=True)
     adb("shell", "input", "text", "Orion")

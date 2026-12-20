@@ -159,6 +159,7 @@ final class Ui {
                 case "back": line(10,5, 3,12, 10,19); line(3,12, 21,12); break;
                 case "close": line(6,6, 18,18); line(6,18, 18,6); break;
                 case "right": line(9,5, 16,12, 9,19); break;
+                case "down": line(6,9, 12,15, 18,9); break;
                 case "check": line(4,12, 10,18, 20,6); break;
                 case "external": line(10,5, 4,5, 4,20, 19,20, 19,14);
                     line(14,3, 21,3, 21,10); line(21,3, 10,14); break;
