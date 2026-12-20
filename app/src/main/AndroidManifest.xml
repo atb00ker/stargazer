@@ -1,5 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -8,6 +11,8 @@
         android:allowBackup="false" android:fullBackupContent="@xml/legacy_backup_rules"
         android:dataExtractionRules="@xml/backup_rules"
         android:icon="@drawable/stargazer_icon" android:supportsRtl="true">
+        <service android:name=".NarrationService" android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
         <activity android:name=".MainActivity" android:exported="true"
             android:configChanges="orientation|screenSize">
             <intent-filter>

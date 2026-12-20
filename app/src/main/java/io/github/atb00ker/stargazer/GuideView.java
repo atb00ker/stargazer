@@ -105,8 +105,7 @@ final class GuideView extends LinearLayout {
         else openEntry(id);
     }
 
-    void pauseNarration() {
-        narration.pause();
+    void saveReadingPosition() {
         if (current == null || current.chapterKey == null || !current.scroller.isLaidOut()) return;
         int position = current.scroller.getScrollY();
         if (bookmarks.getInt(current.chapterKey, -1) != position) {
@@ -154,12 +153,12 @@ final class GuideView extends LinearLayout {
     }
 
     @Override protected void onDetachedFromWindow() {
-        pauseNarration();
+        saveReadingPosition();
         super.onDetachedFromWindow();
     }
 
     void back() {
-        pauseNarration();
+        saveReadingPosition();
         hideKeyboard();
         if (history.isEmpty()) close.run();
         else show(history.removeLast(), false);
@@ -170,7 +169,7 @@ final class GuideView extends LinearLayout {
     }
 
     private void show(Page page, boolean remember) {
-        pauseNarration();
+        saveReadingPosition();
         if (remember && current != null) {
             if (current.scroller != null) current.scrollPosition = current.scroller.getScrollY();
             if (history.size() == 24) history.removeFirst();
@@ -445,7 +444,7 @@ final class GuideView extends LinearLayout {
         reading.addView(scroll, new LayoutParams(-1, 0, 1));
         LayoutParams player = new LayoutParams(-1, -2);
         player.setMargins(activity.dp(16), activity.dp(8), activity.dp(16), activity.dp(12));
-        reading.addView(narration.control(story.recording, story.positionKey), player);
+        reading.addView(narration.control(story.recording, story.positionKey, story.title), player);
         Page chapter = new Page(constellation.latin, reading, scroll);
         if (story.chapter) {
             chapter.chapterKey = story.positionKey;

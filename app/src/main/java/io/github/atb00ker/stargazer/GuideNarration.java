@@ -1,14 +1,13 @@
 package io.github.atb00ker.stargazer;
 
 import android.content.Context;
-import android.content.SharedPreferences;
-import android.content.res.AssetFileDescriptor;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.content.ServiceConnection;
 import android.content.res.ColorStateList;
-import android.media.AudioAttributes;
-import android.media.AudioFocusRequest;
-import android.media.AudioManager;
-import android.media.MediaPlayer;
 import android.os.Build;
+import android.os.IBinder;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
@@ -16,30 +15,18 @@ import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
-import java.io.IOException;
-import java.net.URL;
 import java.util.Locale;
 
-/** Prepare local audio on entry and connect to streaming audio when requested. */
+/** Connects each visible reader to the shared narration service. */
 final class GuideNarration {
-    private static final boolean STREAMING = !BuildConfig.NARRATION_BASE_URL.isEmpty();
     private final MainActivity activity;
-    private final AudioManager audio;
-    private final SharedPreferences positions;
-    private Controls active;
 
     GuideNarration(MainActivity activity) {
         this.activity = activity;
-        audio = activity.getSystemService(AudioManager.class);
-        positions = activity.getSharedPreferences("narration_positions", Context.MODE_PRIVATE);
     }
 
-    View control(String recording, String positionKey) {
-        return new Controls(recording, positionKey);
-    }
-
-    void pause() {
-        if (active != null) active.pause();
+    View control(String recording, String positionKey, String title) {
+        return new Controls(recording, positionKey, title);
     }
 
     private static String clock(int milliseconds) {
@@ -61,32 +48,31 @@ final class GuideNarration {
         private final TextView elapsed;
         private final TextView duration;
         private final TextView notice;
-        private final AudioAttributes attributes = new AudioAttributes.Builder()
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                .setUsage(AudioAttributes.USAGE_MEDIA).build();
-        private final AudioFocusRequest focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                .setAudioAttributes(attributes)
-                .setWillPauseWhenDucked(true)
-                .setOnAudioFocusChangeListener(change -> {
-                    if (change < 0) pause();
-                }).build();
-        private MediaPlayer player;
-        private boolean startWhenPrepared;
-        // Playback intent survives scrubbing. A lost focus or a pause clears it.
-        private boolean playing;
-        private boolean running;
-        private boolean started;
+        private final String title;
+        private final Runnable listener = this::render;
+        private NarrationService service;
+        private boolean bound;
         private boolean dragging;
-        private boolean seeking;
-        private int queued = -1;
-        private final Runnable tick = this::updateClock;
-        private final Runnable connectionTimeout = this::unavailable;
-        private NarrationStream stream;
+        private final ServiceConnection connection = new ServiceConnection() {
+            @Override public void onServiceConnected(ComponentName name, IBinder binder) {
+                if (!bound) return;
+                service = ((NarrationService.PlayerBinder) binder).service();
+                service.observe(listener);
+                service.inspect(recording, positionKey, title);
+                render();
+            }
 
-        Controls(String recording, String positionKey) {
+            @Override public void onServiceDisconnected(ComponentName name) {
+                service = null;
+                render();
+            }
+        };
+
+        Controls(String recording, String positionKey, String title) {
             super(activity);
             this.recording = recording;
             this.positionKey = positionKey;
+            this.title = title;
             setOrientation(VERTICAL);
             setPadding(activity.dp(14), 0, activity.dp(14), activity.dp(10));
             setBackground(activity.panel(MainActivity.SURFACE, 16));
@@ -136,114 +122,52 @@ final class GuideNarration {
 
         @Override protected void onAttachedToWindow() {
             super.onAttachedToWindow();
-            active = this;
-            if (STREAMING) {
-                ready(false);
-                play.setEnabled(true);
-            } else {
-                prepare(false);
-            }
+            render();
+            bound = activity.bindService(new Intent(activity, NarrationService.class), connection, Context.BIND_AUTO_CREATE);
         }
 
         @Override protected void onDetachedFromWindow() {
-            release();
-            if (active == this) active = null;
+            if (service != null) {
+                service.forget(listener);
+                if (dragging) service.finishScrub(positionKey, seek.getProgress());
+                service = null;
+            }
+            dragging = false;
+            if (bound) {
+                bound = false;
+                activity.unbindService(connection);
+            }
             super.onDetachedFromWindow();
         }
 
-        private void ready(boolean enabled) {
-            seek.setEnabled(enabled);
-            rewind.setEnabled(enabled);
-            forward.setEnabled(enabled);
-            play.setEnabled(enabled);
-        }
-
-        private void prepare(boolean playWhenReady) {
-            ready(false);
-            startWhenPrepared = playWhenReady;
-            notice.setVisibility(GONE);
-            play.setContentDescription(activity.getString(R.string.loading_story));
-            try {
-                player = new MediaPlayer();
-                player.setAudioAttributes(attributes);
-                if (STREAMING) {
-                    message("Connecting to narration…");
-                    stream = new NarrationStream(new URL(BuildConfig.NARRATION_BASE_URL + recording + ".ogg"));
-                    player.setDataSource(stream);
-                    postDelayed(connectionTimeout, 20_000);
-                } else {
-                    try (AssetFileDescriptor asset = activity.getAssets().openFd("narration/" + recording + ".ogg")) {
-                        player.setDataSource(asset);
-                    }
-                }
-                player.setOnErrorListener((failed, what, extra) -> {
-                    if (player == failed) unavailable();
-                    return true;
-                });
-                player.setOnPreparedListener(this::prepared);
-                player.setOnSeekCompleteListener(this::seekComplete);
-                player.setOnInfoListener((source, what, extra) -> {
-                    if (!STREAMING || source != player) return false;
-                    if (what == MediaPlayer.MEDIA_INFO_BUFFERING_START) {
-                        message("Buffering narration…");
-                    } else if (what == MediaPlayer.MEDIA_INFO_BUFFERING_END) {
-                        notice.setVisibility(GONE);
-                    } else {
-                        return false;
-                    }
-                    return true;
-                });
-                player.setOnCompletionListener(finished -> {
-                    if (player != finished) return;
-                    running = false;
-                    if (dragging || seeking) return;
-                    started = false;
-                    position(0);
-                    pause();
-                });
-                player.prepareAsync();
-            } catch (IOException | IllegalArgumentException | IllegalStateException | SecurityException error) {
-                unavailable();
+        private void render() {
+            NarrationService.Status status = service == null
+                    ? new NarrationService.Status(0, 0, false, true, false, null) : service.status(positionKey);
+            boolean ready = status.duration() > 0;
+            seek.setEnabled(ready);
+            rewind.setEnabled(ready);
+            forward.setEnabled(ready);
+            play.setEnabled(service != null && !status.loading());
+            if (ready) {
+                seek.setMax(status.duration());
+                seek.setKeyProgressIncrement(Math.min(status.duration(), 5000));
             }
-        }
-
-        private void prepared(MediaPlayer ready) {
-            if (ready != player) return;
-            removeCallbacks(connectionTimeout);
-            notice.setVisibility(GONE);
-            int length = ready.getDuration();
-            if (length <= 0) {
-                unavailable();
-                return;
+            duration.setText(ready ? clock(status.duration()) : "–:––");
+            duration.setContentDescription(ready ? "Recording Duration " + duration.getText() : "Recording Duration");
+            if (!dragging) {
+                if (ready) seek.setProgress(status.position());
+                showTime(status.position());
             }
-            seek.setMax(length);
-            seek.setKeyProgressIncrement(Math.min(length, 5000));
-            duration.setText(clock(length));
-            duration.setContentDescription("Recording Duration " + duration.getText());
-            ready(true);
-            int saved = positions.getInt(positionKey, 0);
-            position(saved > 0 && saved < length ? saved : 0);
-            started = seek.getProgress() != 0;
-            if (started) seekTo(seek.getProgress());
-            if (player == null) return;
-            updateButton();
-            if (startWhenPrepared) {
-                startWhenPrepared = false;
-                toggle();
+            int label = status.loading() ? R.string.loading_story : status.playing() ? R.string.pause_story
+                    : status.position() > 0 ? R.string.resume_story : R.string.play_story;
+            String description = status.failed() ? "Retry Narration" : activity.getString(label);
+            if (!TextUtils.equals(description, play.getContentDescription())) {
+                play.setContentDescription(description);
+                play.setTooltipText(description);
+                Ui.setIcon(play, label == R.string.pause_story ? "pause" : "play", MainActivity.INK);
             }
-        }
-
-        private void updateButton() {
-            int label = playing ? R.string.pause_story
-                    : started ? R.string.resume_story : R.string.play_story;
-            play.setContentDescription(activity.getString(label));
-            play.setTooltipText(play.getContentDescription());
-            Ui.setIcon(play, playing ? "pause" : "play", MainActivity.INK);
-        }
-
-        private void position(int milliseconds) {
-            seek.setProgress(milliseconds);
-            showTime(seek.getProgress());
+            if (!TextUtils.equals(notice.getText(), status.notice())) notice.setText(status.notice());
+            notice.setVisibility(status.notice() == null ? GONE : VISIBLE);
         }
 
         private void showTime(int milliseconds) {
@@ -258,153 +182,28 @@ final class GuideNarration {
 
         @Override public void onStartTrackingTouch(SeekBar bar) {
             dragging = true;
-            suspendAudio();
+            if (service != null) service.startScrub(positionKey);
         }
 
         @Override public void onProgressChanged(SeekBar bar, int position, boolean fromUser) {
             if (!fromUser) return;
             showTime(position);
-            if (!dragging) seekTo(position);
+            if (!dragging && service != null) service.seek(positionKey, position);
         }
 
         @Override public void onStopTrackingTouch(SeekBar bar) {
             dragging = false;
-            seekTo(bar.getProgress());
+            if (service != null) service.finishScrub(positionKey, bar.getProgress());
         }
 
         private void moveBy(int delta) {
-            position(Math.max(0, Math.min(seek.getMax(), seek.getProgress() + delta)));
-            seekTo(seek.getProgress());
-        }
-
-        // Android can complete an older seek after the listener has selected another point.
-        // Keep the thumb at the latest selection and serialize requests until it catches up.
-        private void seekTo(int target) {
-            if (player == null || !seek.isEnabled()) return;
-            if (!playing) updateButton();
-            if (seeking) {
-                queued = target;
-                return;
-            }
-            seeking = true;
-            try {
-                player.seekTo(target, MediaPlayer.SEEK_CLOSEST);
-            } catch (IllegalStateException error) {
-                unavailable();
-            }
-        }
-
-        private void seekComplete(MediaPlayer finished) {
-            if (finished != player) return;
-            seeking = false;
-            if (queued >= 0) {
-                int next = queued;
-                queued = -1;
-                seekTo(next);
-            } else {
-                startIfReady();
-            }
-        }
-
-        private void updateClock() {
-            if (!playing || player == null) return;
-            if (running && !dragging && !seeking) position(player.getCurrentPosition());
-            postDelayed(tick, 250);
+            if (service != null) service.seek(positionKey, seek.getProgress() + delta);
         }
 
         private void toggle() {
-            if (player == null) {
-                prepare(true);
-            } else if (playing) {
-                pause();
-            } else if (audio != null && audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-                notice.setVisibility(GONE);
-                playing = true;
-                started = true;
-                if (seek.getProgress() == seek.getMax()) {
-                    position(0);
-                    seekTo(0);
-                }
-                if (player == null) return;
-                updateButton();
-                removeCallbacks(tick);
-                post(tick);
-                startIfReady();
-            } else {
-                message("Audio is in use. Try again when it’s available.");
-            }
-        }
-
-        private void startIfReady() {
-            if (!playing || running || dragging || seeking || player == null) return;
-            try {
-                player.start();
-                running = true;
-            } catch (IllegalStateException error) {
-                unavailable();
-            }
-        }
-
-        private void suspendAudio() {
-            if (!running || player == null) return;
-            running = false;
-            try {
-                player.pause();
-            } catch (IllegalStateException error) {
-                unavailable();
-            }
-        }
-
-        private void pause() {
-            startWhenPrepared = false;
-            removeCallbacks(tick);
-            if (playing) {
-                playing = false;
-                suspendAudio();
-                audio.abandonAudioFocusRequest(focus);
-            }
-            if (seek.isEnabled()) {
-                updateButton();
-                savePosition();
-            }
-        }
-
-        private void savePosition() {
-            if (positions.getInt(positionKey, 0) != seek.getProgress()) {
-                positions.edit().putInt(positionKey, seek.getProgress()).apply();
-            }
-        }
-
-        private void release() {
-            removeCallbacks(connectionTimeout);
-            if (stream != null) {
-                stream.close();
-                stream = null;
-            }
-            if (player != null) {
-                player.release();
-                player = null;
-                running = false;
-            }
-            pause();
-            dragging = false;
-            seeking = false;
-            queued = -1;
-            ready(false);
-        }
-
-        private void message(String text) {
-            notice.setText(text);
-            notice.setVisibility(VISIBLE);
-        }
-
-        private void unavailable() {
-            release();
-            play.setEnabled(true);
-            play.setContentDescription("Retry Narration");
-            play.setTooltipText(play.getContentDescription());
-            message(STREAMING ? "Narration unavailable. Check your connection and tap play to retry. You can continue reading."
-                    : "Audio unavailable. Tap play to retry or continue reading.");
+            if (service == null) return;
+            if (service.status(positionKey).playing()) service.pause(positionKey);
+            else NarrationService.play(activity, recording, positionKey, title);
         }
     }
 }

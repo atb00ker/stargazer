@@ -219,7 +219,7 @@ public final class MainActivity extends Activity {
         resumed = false;
         cameraReady = false;
         camera.stop();
-        if (guide != null) guide.pauseNarration();
+        if (guide != null) guide.saveReadingPosition();
         pauseLocationSearch();
         updateOverlay();
         super.onPause();
