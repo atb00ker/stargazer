@@ -20,8 +20,8 @@ def adb(*arguments):
     return subprocess.check_output(["adb", "-e", *arguments], text=True, timeout=35).strip()
 
 
-def find(label, tap=False, view_class=None, scroll=False):
-    for _ in range(5):
+def find(label, tap=False, view_class=None, scroll=False, attempts=5):
+    for _ in range(attempts):
         if DUMP not in adb("shell", "uiautomator", "dump", DUMP):
             continue
         tree = ET.fromstring(adb("exec-out", "cat", DUMP))
@@ -64,14 +64,19 @@ def seek_position(slider, fraction):
 
 def check_narration(button, streaming=False):
     if streaming:
-        find("Play Story", tap=True, view_class=button)
-        find("Retry Narration", view_class=button)
-        find("You can continue reading")
-        adb("shell", "svc", "wifi", "enable")
-        adb("shell", "svc", "data", "enable")
+        adb("shell", "cmd", "connectivity", "airplane-mode", "enable")
+        try:
+            find("Play Story", tap=True, view_class=button)
+            find("Retry Narration", view_class=button, attempts=17)
+            find("You can continue reading")
+        finally:
+            adb("shell", "cmd", "connectivity", "airplane-mode", "disable")
+            adb("shell", "svc", "wifi", "enable")
+            adb("shell", "svc", "data", "enable")
         time.sleep(3)
         find("Retry Narration", tap=True, view_class=button)
-    play = find("Pause Story" if streaming else "Play Story", view_class=button)
+    play = find("Pause Story" if streaming else "Play Story", view_class=button,
+                attempts=12 if streaming else 5)
     slider = find("Narration Position", view_class="android.widget.SeekBar")
     assert slider.get("enabled") == "true"
     assert not play.get("text"), "Playback should use an accessible icon"
