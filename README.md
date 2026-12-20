@@ -11,7 +11,12 @@ Point an Android phone at the night sky and switch on AR to trace constellation 
 
 The phone predicts where stars are from the clock, location and sensors. Clouds, city lights and a phone camera's sensitivity can hide real stars. The [pointing notes](docs/pointing.md) explain alignment limits and recovery.
 
-The app has no internet permission. All 88 constellations, 1,025 star profiles and the credits ship in the package. Camera frames stay in the preview. A selected city or manually entered location stays in app storage. Device fixes remain in memory. See [city coverage and credits](docs/cities.md).
+Both editions include all 88 constellations, 1,025 star profiles and the credits. Camera frames stay in the preview. A selected city or manually entered location stays in app storage. Device fixes remain in memory. See [city coverage and credits](docs/cities.md).
+
+## Editions
+
+- **Stargazer** includes the complete narration library and works in airplane mode from first launch. Its package requests camera and location access only.
+- **Stargazer Streaming** keeps the guide and charts on the phone and plays narration from the exact GitHub commit used to build the APK. It connects when you ask to play audio. If the connection drops, you can continue reading and retry playback.
 
 ## Build and check
 
@@ -22,8 +27,8 @@ python3 tools/catalog.py
 ./gradlew test lint assembleDebug assembleRelease verifyOfflineManifest
 ```
 
-The debug APK is a test build. The release APK built by this workflow is unsigned and requires signing before Android will install it. The Android Actions job makes its debug test APK available as a workflow artifact. Physical validation and a distributable release are tracked separately.
+The Android Actions job publishes `stargazer-offline-test-apk` and `stargazer-streaming-test-apk` for testing. Both editions can be installed together. The unsigned release artifacts require signing before installation. The F-Droid recipe builds the offline edition. Physical validation and distributable releases are tracked separately.
 
-In the **Field Guide**, each constellation starts with its chart and observing notes, followed by **Notable Stars** and **Nearby Constellations**. **Stories** includes a full chapter for every constellation, from ancient mythology to the people and discoveries behind later figures. Chapters have a table of contents, remember your reading position and include offline English narration. Shorter **Companion Stories** explore individual figures and stars. **Observing Tips** is a separate page. Credits, references and licenses live under **About Stargazer**.
+In the **Field Guide**, each constellation starts with its chart and observing notes, followed by **Notable Stars** and **Nearby Constellations**. Scroll to **Stories** for a full chapter on every constellation, from ancient mythology to the people and discoveries behind later figures. Chapters have a table of contents, remember your reading position and include English narration. Shorter **Companion Stories** explore individual figures and stars. **Observing Tips** is a separate page. Credits, references and licenses live under **About Stargazer**.
 
 See the [catalog and content license](docs/catalog.md), [story sources and audio generation](docs/stories.md), [performance protocol](docs/performance.md) and [F-Droid submission setup](docs/fdroid.md). The Android code uses the MIT License. Bundled datasets and adaptations retain their documented Creative Commons terms.

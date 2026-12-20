@@ -357,24 +357,12 @@ final class GuideView extends LinearLayout {
             chart.bottomMargin = activity.dp(8);
             article.addView(diagram, chart);
             List<GuideReading.Story> entries = storyEntries().getOrDefault(id, Collections.emptyList());
-            TextView storyJump = null;
             GuideReading.Story chapter = null;
             for (GuideReading.Story story : entries) {
                 if (story.chapter) {
                     chapter = story;
                     break;
                 }
-            }
-            if (!entries.isEmpty()) {
-                String jumpLabel = chapter != null ? "Chapter and Stories ↓"
-                        : getResources().getQuantityString(R.plurals.guide_story_count, entries.size(), entries.size());
-                storyJump = activity.button(jumpLabel, () -> { });
-                storyJump.setTextSize(16);
-                storyJump.setTextColor(ACCENT);
-                storyJump.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-                storyJump.setPadding(activity.dp(14), activity.dp(10), activity.dp(14), activity.dp(10));
-                Ui.leading(storyJump, "book");
-                article.addView(storyJump, new LayoutParams(-1, -2));
             }
             paragraph(article, "Observing Notes", 21);
             for (String note : catalog.entryText(activity.getAssets(), id).split("\n\\s*\n")) {
@@ -384,13 +372,8 @@ final class GuideView extends LinearLayout {
             for (int hip : constellation.notable) link(article, Integer.toString(hip));
             if (!constellation.related.isEmpty()) paragraph(article, "Nearby Constellations", 21);
             for (String related : constellation.related) link(article, related);
-            if (storyJump != null) {
-                TextView storiesHeading = paragraph(article, "Stories", 23);
-                storyJump.setOnClickListener(view -> {
-                    if (article.getParent() instanceof ScrollView) {
-                        ((ScrollView) article.getParent()).smoothScrollTo(0, storiesHeading.getTop());
-                    }
-                });
+            if (!entries.isEmpty()) {
+                paragraph(article, "Stories", 23);
                 if (chapter != null) {
                     addStoryCard(article, constellation, chapter);
                     if (entries.size() > 1) paragraph(article, "Companion Stories", 21);
@@ -490,7 +473,9 @@ final class GuideView extends LinearLayout {
 
     private void about() {
         LinearLayout article = articleLayout();
-        paragraph(article, "A pocket guide to the night sky. The charts, stories and recordings work offline.", 17);
+        paragraph(article, BuildConfig.NARRATION_BASE_URL.isEmpty()
+                ? "A pocket guide to the night sky. The charts, stories and recordings work offline."
+                : "A pocket guide to the night sky. Charts and stories work offline. Narration streams from GitHub.", 17);
         resource(article, "Sources and Credits", this::sources);
         resource(article, "Licenses", this::licenses);
         showArticle("About Stargazer", article);

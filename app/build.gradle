@@ -1,3 +1,5 @@
+import com.android.build.api.variant.BuildConfigField
+
 plugins {
     id 'com.android.application' version '8.9.3'
 }
@@ -10,21 +12,49 @@ android {
         minSdk 26
         targetSdk 35
         testInstrumentationRunner 'io.github.atb00ker.stargazer.GpsHandoffProbe'
+        buildConfigField 'String', 'NARRATION_BASE_URL', '""'
         versionCode 1
         versionName '0.1.0'
+    }
+    buildFeatures {
+        buildConfig true
+    }
+    flavorDimensions += 'audio'
+    productFlavors {
+        offline {
+            dimension 'audio'
+        }
+        streaming {
+            dimension 'audio'
+            applicationIdSuffix '.streaming'
+            resValue 'string', 'app_name', 'Stargazer Streaming'
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
 }
+def sourceRevision = providers.exec {
+    workingDir rootProject.projectDir
+    commandLine 'git', 'rev-parse', '--verify', 'HEAD^{commit}'
+}.standardOutput.asText.map { it.trim() }
+androidComponents {
+    onVariants(selector().withFlavor(new kotlin.Pair('audio', 'streaming'))) { variant ->
+        variant.buildConfigFields.put('NARRATION_BASE_URL', sourceRevision.map { revision ->
+            new BuildConfigField('String',
+                    "\"https://raw.githubusercontent.com/atb00ker/stargazer/${revision}/app/src/offline/assets/narration/\"",
+                    'Audio from the same Git commit as the Field Guide')
+        })
+    }
+}
 dependencies {
     testImplementation 'junit:junit:4.13.2'
 }
 def verifyOfflineManifest = tasks.register('verifyOfflineManifest') {
-    dependsOn 'processReleaseMainManifest'
+    dependsOn 'processOfflineReleaseMainManifest'
     doLast {
-        def manifests = tasks.named('processReleaseMainManifest').get().outputs.files.asFileTree.matching {
+        def manifests = tasks.named('processOfflineReleaseMainManifest').get().outputs.files.asFileTree.matching {
             include '**/AndroidManifest.xml'
         }.files
         if (manifests.isEmpty()) {
@@ -37,7 +67,7 @@ def verifyOfflineManifest = tasks.register('verifyOfflineManifest') {
         }
     }
 }
-tasks.matching { it.name in ['check', 'packageRelease'] }.configureEach {
+tasks.matching { it.name in ['check', 'packageOfflineRelease'] }.configureEach {
     dependsOn verifyOfflineManifest
 }
 
@@ -46,12 +76,17 @@ tasks.matching { it.name in ['check', 'packageRelease'] }.configureEach {
 def verifyReleaseRuntime = tasks.register('verifyReleaseRuntime') {
     doLast {
         def forbidden = ['com.google.android.gms', 'com.google.android.play', 'com.google.firebase']
-        configurations.releaseRuntimeClasspath.resolvedConfiguration.resolvedArtifacts.each { artifact ->
-            String group = artifact.moduleVersion.id.group
-            if (forbidden.any { group == it || group.startsWith(it + '.') }) {
-                throw new GradleException("Forbidden runtime dependency: ${artifact.moduleVersion.id}")
+        ['offlineReleaseRuntimeClasspath', 'streamingReleaseRuntimeClasspath'].each { name ->
+            configurations[name].resolvedConfiguration.resolvedArtifacts.each { artifact ->
+                String group = artifact.moduleVersion.id.group
+                if (forbidden.any { group == it || group.startsWith(it + '.') }) {
+                    throw new GradleException("Forbidden runtime dependency: ${artifact.moduleVersion.id}")
+                }
             }
         }
     }
 }
 verifyOfflineManifest.configure { dependsOn verifyReleaseRuntime }
+tasks.matching { it.name == 'packageStreamingRelease' }.configureEach {
+    dependsOn verifyReleaseRuntime
+}

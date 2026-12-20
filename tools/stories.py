@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 import wave
 
 ASSETS = Path(__file__).resolve().parents[1] / "app/src/main/assets"
-AUDIO = ASSETS / "narration"
+AUDIO = ASSETS.parents[1] / "offline/assets/narration"
 MODEL = "6f52a751e2349abe7a76735eb09dc1875298c77ea2342ffd2fef79ff81b87f22"
 CONFIG = "141d612cc0a95ed7efc1ca936b845c2364967f2e9217c5dbfcf69fc4d6c65860"
 

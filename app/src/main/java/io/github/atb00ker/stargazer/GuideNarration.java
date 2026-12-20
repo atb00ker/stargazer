@@ -19,8 +19,9 @@ import android.widget.TextView;
 import java.io.IOException;
 import java.util.Locale;
 
-/** Prepare on entry, request audio focus only after the listener presses play. */
+/** Prepare local audio on entry and connect to streaming audio when requested. */
 final class GuideNarration {
+    private static final boolean STREAMING = !BuildConfig.NARRATION_BASE_URL.isEmpty();
     private final MainActivity activity;
     private final AudioManager audio;
     private final SharedPreferences positions;
@@ -69,6 +70,7 @@ final class GuideNarration {
                     if (change < 0) pause();
                 }).build();
         private MediaPlayer player;
+        private boolean startWhenPrepared;
         // Playback intent survives scrubbing. A lost focus or a pause clears it.
         private boolean playing;
         private boolean running;
@@ -77,6 +79,7 @@ final class GuideNarration {
         private boolean seeking;
         private int queued = -1;
         private final Runnable tick = this::updateClock;
+        private final Runnable connectionTimeout = this::unavailable;
 
         Controls(String recording, String positionKey) {
             super(activity);
@@ -132,7 +135,12 @@ final class GuideNarration {
         @Override protected void onAttachedToWindow() {
             super.onAttachedToWindow();
             active = this;
-            prepare();
+            if (STREAMING) {
+                ready(false);
+                play.setEnabled(true);
+            } else {
+                prepare(false);
+            }
         }
 
         @Override protected void onDetachedFromWindow() {
@@ -148,20 +156,40 @@ final class GuideNarration {
             play.setEnabled(enabled);
         }
 
-        private void prepare() {
+        private void prepare(boolean playWhenReady) {
             ready(false);
+            startWhenPrepared = playWhenReady;
             notice.setVisibility(GONE);
             play.setContentDescription(activity.getString(R.string.loading_story));
-            try (AssetFileDescriptor asset = activity.getAssets().openFd("narration/" + recording + ".ogg")) {
+            try {
                 player = new MediaPlayer();
                 player.setAudioAttributes(attributes);
-                player.setDataSource(asset);
+                if (STREAMING) {
+                    message("Connecting to narration…");
+                    player.setDataSource(BuildConfig.NARRATION_BASE_URL + recording + ".ogg");
+                    postDelayed(connectionTimeout, 20_000);
+                } else {
+                    try (AssetFileDescriptor asset = activity.getAssets().openFd("narration/" + recording + ".ogg")) {
+                        player.setDataSource(asset);
+                    }
+                }
                 player.setOnErrorListener((failed, what, extra) -> {
                     if (player == failed) unavailable();
                     return true;
                 });
                 player.setOnPreparedListener(this::prepared);
                 player.setOnSeekCompleteListener(this::seekComplete);
+                player.setOnInfoListener((source, what, extra) -> {
+                    if (!STREAMING || source != player) return false;
+                    if (what == MediaPlayer.MEDIA_INFO_BUFFERING_START) {
+                        message("Buffering narration…");
+                    } else if (what == MediaPlayer.MEDIA_INFO_BUFFERING_END) {
+                        notice.setVisibility(GONE);
+                    } else {
+                        return false;
+                    }
+                    return true;
+                });
                 player.setOnCompletionListener(finished -> {
                     if (player != finished) return;
                     running = false;
@@ -178,6 +206,8 @@ final class GuideNarration {
 
         private void prepared(MediaPlayer ready) {
             if (ready != player) return;
+            removeCallbacks(connectionTimeout);
+            notice.setVisibility(GONE);
             int length = ready.getDuration();
             if (length <= 0) {
                 unavailable();
@@ -192,7 +222,12 @@ final class GuideNarration {
             position(saved > 0 && saved < length ? saved : 0);
             started = seek.getProgress() != 0;
             if (started) seekTo(seek.getProgress());
+            if (player == null) return;
             updateButton();
+            if (startWhenPrepared) {
+                startWhenPrepared = false;
+                toggle();
+            }
         }
 
         private void updateButton() {
@@ -276,7 +311,7 @@ final class GuideNarration {
 
         private void toggle() {
             if (player == null) {
-                prepare();
+                prepare(true);
             } else if (playing) {
                 pause();
             } else if (audio != null && audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
@@ -318,6 +353,7 @@ final class GuideNarration {
         }
 
         private void pause() {
+            startWhenPrepared = false;
             removeCallbacks(tick);
             if (playing) {
                 playing = false;
@@ -337,6 +373,7 @@ final class GuideNarration {
         }
 
         private void release() {
+            removeCallbacks(connectionTimeout);
             if (player != null) {
                 player.release();
                 player = null;
@@ -359,7 +396,8 @@ final class GuideNarration {
             play.setEnabled(true);
             play.setContentDescription("Retry Narration");
             play.setTooltipText(play.getContentDescription());
-            message("Audio unavailable. Tap play to retry or continue reading.");
+            message(STREAMING ? "Narration unavailable. Check your connection and tap play to retry. You can continue reading."
+                    : "Audio unavailable. Tap play to retry or continue reading.");
         }
     }
 }
