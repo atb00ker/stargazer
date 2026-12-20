@@ -120,7 +120,7 @@ def check_narration(button, title, streaming=False, retry=False):
         adb("shell", "input", "tap", *seek_position(slider, 0.26))
         before_play = timestamp("Elapsed Time")
         assert 0.17 < before_play / duration < 0.36
-        find("Play Story", tap=True, view_class=button)
+        find("Resume Story", tap=True, view_class=button)
         find("Pause Story", view_class=button)
         assert timestamp("Elapsed Time") >= before_play - 1
     adb("shell", "input", "swipe", *seek_position(slider, 0.27), *seek_position(slider, 0.53), "600")
