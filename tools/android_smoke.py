@@ -22,7 +22,8 @@ def adb(*arguments):
 
 def find(label, tap=False, view_class=None):
     for _ in range(5):
-        adb("shell", "uiautomator", "dump", DUMP)
+        if DUMP not in adb("shell", "uiautomator", "dump", DUMP):
+            continue
         tree = ET.fromstring(adb("exec-out", "cat", DUMP))
         for node in tree.iter("node"):
             if view_class and node.get("class") != view_class:
@@ -41,8 +42,10 @@ def back():
 
 
 def timestamp(label):
-    minutes, seconds = find(label).get("text").split(":")
-    return int(minutes) * 60 + int(seconds)
+    seconds = 0
+    for unit in find(label).get("text").split(":"):
+        seconds = seconds * 60 + int(unit)
+    return seconds
 
 
 def seek_position(slider, fraction):
@@ -65,9 +68,10 @@ def check_narration(button):
     find("Pause Story", view_class=button)
     assert timestamp("Elapsed Time") >= before_play - 1
     adb("shell", "input", "swipe", *seek_position(slider, 0.27), *seek_position(slider, 0.53), "600")
-    assert 0.44 < timestamp("Elapsed Time") / duration < 0.65
-    find("Pause Story", tap=True, view_class=button)
+    left, top, right, bottom = bounds(play)
+    adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
     find("Resume Story", view_class=button)
+    assert 0.44 < timestamp("Elapsed Time") / duration < 0.65
     adb("shell", "input", "swipe", *seek_position(slider, 0.54), *seek_position(slider, 0.74), "600")
     assert 0.65 < timestamp("Elapsed Time") / duration < 0.84
 
