@@ -1,4 +1,4 @@
-"""Exercise a fresh offline install on a disposable Android emulator."""
+"""Exercise a fresh install on a disposable Android emulator."""
 import argparse
 from contextlib import contextmanager
 from pathlib import Path
@@ -62,8 +62,8 @@ def seek_position(slider, fraction):
     return str(round(left + fraction * (right - left))), str((top + bottom) // 2)
 
 
-def check_narration(button, streaming=False):
-    if streaming:
+def check_narration(button, streaming=False, retry=False):
+    if retry:
         adb("shell", "cmd", "connectivity", "airplane-mode", "enable")
         try:
             find("Play Story", tap=True, view_class=button)
@@ -73,8 +73,10 @@ def check_narration(button, streaming=False):
             adb("shell", "cmd", "connectivity", "airplane-mode", "disable")
             adb("shell", "svc", "wifi", "enable")
             adb("shell", "svc", "data", "enable")
-        time.sleep(3)
+        wait_for_network()
         find("Retry Narration", tap=True, view_class=button)
+    elif streaming:
+        find("Play Story", tap=True, view_class=button)
     play = find("Pause Story" if streaming else "Play Story", view_class=button,
                 attempts=12 if streaming else 5)
     slider = find("Narration Position", view_class="android.widget.SeekBar")
@@ -97,6 +99,16 @@ def check_narration(button, streaming=False):
     assert 0.44 < timestamp("Elapsed Time") / duration < 0.65
     adb("shell", "input", "swipe", *seek_position(slider, 0.54), *seek_position(slider, 0.74), "600")
     assert 0.65 < timestamp("Elapsed Time") / duration < 0.84
+
+
+def wait_for_network():
+    for _ in range(25):
+        state = adb("shell", "dumpsys", "connectivity")
+        for line in state.splitlines():
+            if "NetworkAgentInfo" in line and "INTERNET" in line and "VALIDATED" in line:
+                return
+        time.sleep(1)
+    raise AssertionError("The emulator has no validated Internet connection")
 
 
 @contextmanager
@@ -155,15 +167,20 @@ def check_gps_handoff(probe_apk, sdk):
             adb("shell", "appops", "set", PACKAGE, "android:mock_location", "default")
 
 
-def main(apk, gps_probe_apk=None, streaming=False):
+def main(apk, gps_probe_apk=None, streaming=False, retry=False):
     global PACKAGE, ACTIVITY
     if streaming:
         PACKAGE += ".streaming"
         ACTIVITY = PACKAGE + "/io.github.atb00ker.stargazer.MainActivity"
     if adb("shell", "getprop", "sys.boot_completed") != "1":
         raise RuntimeError("Wait for the disposable emulator to finish booting")
-    adb("shell", "svc", "wifi", "disable")
-    adb("shell", "svc", "data", "disable")
+    if streaming:
+        adb("shell", "svc", "wifi", "enable")
+        adb("shell", "svc", "data", "enable")
+        wait_for_network()
+    else:
+        adb("shell", "svc", "wifi", "disable")
+        adb("shell", "svc", "data", "disable")
     adb("install", "--no-streaming", "-r", apk)
     adb("shell", "pm", "clear", PACKAGE)
     adb("shell", "input", "keyevent", "82")
@@ -211,7 +228,7 @@ def main(apk, gps_probe_apk=None, streaming=False):
     title = chapter[2]
     sections = [part[3:] for part in chapter[3].split(r"\n\n") if part.startswith("## ")]
     find(title, tap=True, scroll=True)
-    check_narration(button, streaming)
+    check_narration(button, streaming, retry)
     find("Contents", tap=True, view_class=button)
     find(sections[-2], tap=True)
     find(sections[-2])
@@ -244,5 +261,8 @@ if __name__ == "__main__":
     parser.add_argument("apk")
     parser.add_argument("--gps-probe", help="Test APK built for the same edition")
     parser.add_argument("--streaming", action="store_true", help="Exercise playback over GitHub")
+    parser.add_argument("--retry", action="store_true", help="Exercise playback recovery after airplane mode")
     arguments = parser.parse_args()
-    main(arguments.apk, arguments.gps_probe, arguments.streaming)
+    if arguments.retry and not arguments.streaming:
+        parser.error("--retry requires --streaming")
+    main(arguments.apk, arguments.gps_probe, arguments.streaming, arguments.retry)
