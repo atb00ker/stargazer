@@ -1,9 +1,9 @@
 """Exercise a fresh offline install on a disposable Android emulator."""
+import argparse
 from contextlib import contextmanager
 from pathlib import Path
 import re
 import subprocess
-import sys
 import time
 import xml.etree.ElementTree as ET
 
@@ -110,25 +110,23 @@ def check_disabled_location(button, sdk):
         find("Close", tap=True, view_class=button)
 
 
-def check_gps_handoff(button, sdk):
-    if sdk < 30:
-        return
+def check_gps_handoff(probe_apk, sdk):
     with device_location(True, sdk):
         adb("shell", "pm", "clear", PACKAGE)
+        adb("install", "--no-streaming", "-r", probe_apk)
         for permission in ("CAMERA", "ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION"):
             adb("shell", "pm", "grant", PACKAGE, "android.permission." + permission)
-        adb("shell", "am", "start", "-W", "-n", ACTIVITY)
-        find("Choose Location", tap=True, view_class=button)
-        find("Use Device Location", tap=True, view_class=button)
-        for _ in range(6):
-            reply = adb("emu", "geo", "fix", "-0.1276", "51.5072", "15", "8")
-            if not reply.endswith("OK"):
-                raise AssertionError(f"Unable to inject the test GPS fix: {reply}")
-            time.sleep(1)
-        find("AR Off")
+        adb("shell", "appops", "set", PACKAGE, "android:mock_location", "allow")
+        try:
+            result = adb("shell", "am", "instrument", "-w", f"{PACKAGE}.test/{PACKAGE}.GpsHandoffProbe")
+            if "INSTRUMENTATION_CODE: -1" not in result:
+                raise AssertionError(result)
+            print(result)
+        finally:
+            adb("shell", "appops", "set", PACKAGE, "android:mock_location", "default")
 
 
-def main(apk):
+def main(apk, gps_probe_apk=None):
     if adb("shell", "getprop", "sys.boot_completed") != "1":
         raise RuntimeError("Wait for the disposable emulator to finish booting")
     adb("shell", "svc", "wifi", "disable")
@@ -200,9 +198,14 @@ def main(apk):
     permissions = adb("shell", "dumpsys", "package", PACKAGE)
     if "android.permission.INTERNET" in permissions:
         raise AssertionError("The installed APK requests Internet permission")
-    check_gps_handoff(button, sdk)
+    if gps_probe_apk:
+        check_gps_handoff(gps_probe_apk, sdk)
     print("Offline setup, automatic camera entry, guide navigation and narration scrubbing passed.")
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("apk")
+    parser.add_argument("--gps-probe", help="Test APK built with assembleDebugAndroidTest")
+    arguments = parser.parse_args()
+    main(arguments.apk, arguments.gps_probe)

@@ -9,6 +9,7 @@ android {
         applicationId 'io.github.atb00ker.stargazer'
         minSdk 26
         targetSdk 35
+        testInstrumentationRunner 'io.github.atb00ker.stargazer.GpsHandoffProbe'
         versionCode 1
         versionName '0.1.0'
     }
