@@ -141,7 +141,6 @@ final class SetupView extends LinearLayout {
         locationStatus.setTextColor(located ? Ui.ACCENT : MainActivity.MUTED);
         location.setText(located ? "Change Location" : "Choose Location");
         activity.styleButton(location, cameraGranted && !located);
-        camera.setEnabled(ready);
-        camera.setAlpha(ready ? 1f : 0.56f);
+        camera.setVisibility(ready ? VISIBLE : GONE);
     }
 }

@@ -120,7 +120,11 @@ def check_gps_handoff(button, sdk):
         adb("shell", "am", "start", "-W", "-n", ACTIVITY)
         find("Choose Location", tap=True, view_class=button)
         find("Use Device Location", tap=True, view_class=button)
-        adb("emu", "geo", "fix", "-0.1276", "51.5072")
+        for _ in range(6):
+            reply = adb("emu", "geo", "fix", "-0.1276", "51.5072", "15", "8")
+            if not reply.endswith("OK"):
+                raise AssertionError(f"Unable to inject the test GPS fix: {reply}")
+            time.sleep(1)
         find("AR Off")
 
 
