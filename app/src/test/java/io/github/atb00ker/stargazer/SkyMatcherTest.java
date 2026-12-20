@@ -38,6 +38,15 @@ public class SkyMatcherTest {
         assertEquals(-0.021, result.roll, 0.003);
     }
 
+    @Test public void crowdedStreetLightsNeedMoreThanACoincidentalTriangle() {
+        byte[] frame = sky();
+        placeStars(frame, 0.025, 0.015, -0.021, 3);
+        for (int i = 0; i < 8; i++) spot(frame, 100 + 86 * i, 280 + 11 * (i % 3));
+        assertNull(match(frame, STARS, null, 0));
+        placeStars(frame, 0.025, 0.015, -0.021, 4);
+        assertNotNull(match(frame, STARS, null, 0));
+    }
+
     @Test public void rejectsTwoStarsAndEvenlySpacedCollinearLights() {
         byte[] frame = sky();
         placeStars(frame, 0.025, 0.015, -0.021, 2);

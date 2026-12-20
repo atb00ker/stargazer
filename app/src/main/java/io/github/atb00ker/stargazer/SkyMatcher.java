@@ -267,7 +267,10 @@ final class SkyMatcher {
                 error += best;
             }
         }
-        int required = observed.size() >= 20 ? 4 : 3;
+        // Chance triangles become common among unrelated lights. A static
+        // street scene can repeat across frames, so reject weak fits here.
+        int required = observed.size() > 9 ? 4 : 3;
+        if (count == 3 && error > 3 * square(tolerance * 0.35)) return null;
         return count >= required && spansTriangle(predicted, matched, count, focal * 0.03)
                 ? new StarFit(rotation, count, error) : null;
     }
