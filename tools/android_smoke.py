@@ -118,7 +118,7 @@ def check_gps_handoff(probe_apk, sdk):
             adb("shell", "pm", "grant", PACKAGE, "android.permission." + permission)
         adb("shell", "appops", "set", PACKAGE, "android:mock_location", "allow")
         try:
-            result = adb("shell", "am", "instrument", "-w", f"{PACKAGE}.test/{PACKAGE}.GpsHandoffProbe")
+            result = adb("shell", "am", "instrument", "-w", "-r", f"{PACKAGE}.test/{PACKAGE}.GpsHandoffProbe")
             if "INSTRUMENTATION_CODE: -1" not in result:
                 raise AssertionError(result)
             print(result)
