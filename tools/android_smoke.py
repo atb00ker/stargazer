@@ -1,4 +1,5 @@
 """Exercise a fresh offline install on a disposable Android emulator."""
+from contextlib import contextmanager
 from pathlib import Path
 import re
 import subprocess
@@ -58,9 +59,11 @@ def check_narration(button):
     duration = timestamp("Recording Duration")
     assert duration > 60
     adb("shell", "input", "tap", *seek_position(slider, 0.26))
-    assert 0.17 < timestamp("Elapsed Time") / duration < 0.36
+    before_play = timestamp("Elapsed Time")
+    assert 0.17 < before_play / duration < 0.36
     find("Play Story", tap=True, view_class=button)
     find("Pause Story", view_class=button)
+    assert timestamp("Elapsed Time") >= before_play - 1
     adb("shell", "input", "swipe", *seek_position(slider, 0.27), *seek_position(slider, 0.53), "600")
     assert 0.44 < timestamp("Elapsed Time") / duration < 0.65
     find("Pause Story", tap=True, view_class=button)
@@ -69,14 +72,29 @@ def check_narration(button):
     assert 0.65 < timestamp("Elapsed Time") / duration < 0.84
 
 
-def check_disabled_location(button):
-    if int(adb("shell", "getprop", "ro.build.version.sdk")) < 30:
-        return
-    old = adb("shell", "cmd", "location", "is-location-enabled")
-    if old not in {"true", "false"}:
+@contextmanager
+def device_location(enabled, sdk):
+    if sdk >= 31:
+        old = adb("shell", "cmd", "location", "is-location-enabled")
+        command = ("shell", "cmd", "location", "set-location-enabled")
+        mode = "true" if enabled else "false"
+    else:
+        old = adb("shell", "settings", "get", "secure", "location_mode")
+        command = ("shell", "settings", "put", "secure", "location_mode")
+        mode = "3" if enabled else "0"
+    if old not in {"true", "false", "0", "1", "2", "3"}:
         raise AssertionError(f"Unexpected Android location state: {old}")
+    adb(*command, mode)
     try:
-        adb("shell", "cmd", "location", "set-location-enabled", "false")
+        yield
+    finally:
+        adb(*command, old)
+
+
+def check_disabled_location(button, sdk):
+    if sdk < 30:
+        return
+    with device_location(False, sdk):
         find("Choose Location", tap=True, view_class=button)
         find("Turn On Device Location", tap=True, view_class=button)
         for _ in range(5):
@@ -90,16 +108,12 @@ def check_disabled_location(button):
         back()
         find("Turn On Device Location", view_class=button)
         find("Close", tap=True, view_class=button)
-    finally:
-        adb("shell", "cmd", "location", "set-location-enabled", old)
 
 
-def check_gps_handoff(button):
-    if int(adb("shell", "getprop", "ro.build.version.sdk")) < 30:
+def check_gps_handoff(button, sdk):
+    if sdk < 30:
         return
-    old = adb("shell", "cmd", "location", "is-location-enabled")
-    try:
-        adb("shell", "cmd", "location", "set-location-enabled", "true")
+    with device_location(True, sdk):
         adb("shell", "pm", "clear", PACKAGE)
         for permission in ("CAMERA", "ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION"):
             adb("shell", "pm", "grant", PACKAGE, "android.permission." + permission)
@@ -108,8 +122,6 @@ def check_gps_handoff(button):
         find("Use Device Location", tap=True, view_class=button)
         adb("emu", "geo", "fix", "-0.1276", "51.5072")
         find("AR Off")
-    finally:
-        adb("shell", "cmd", "location", "set-location-enabled", old)
 
 
 def main(apk):
@@ -124,19 +136,20 @@ def main(apk):
     if "Status: ok" not in startup:
         raise AssertionError(startup)
     print(startup)
+    sdk = int(adb("shell", "getprop", "ro.build.version.sdk"))
     button = "android.widget.Button"
     find("Allow Camera", view_class=button)
     find("Field Guide", tap=True, view_class=button)
     find("Find a constellation or star")
     back()
-    check_disabled_location(button)
+    check_disabled_location(button, sdk)
     find("Choose Location", tap=True, view_class=button)
     find("Search for a city", tap=True)
     adb("shell", "input", "text", "Tokyo")
     find("Tokyo,", tap=True)
     find("Tokyo,")
     find("Allow Camera", tap=True, view_class=button)
-    if int(adb("shell", "getprop", "ro.build.version.sdk")) >= 29:
+    if sdk >= 29:
         find("While using the app", tap=True)
     else:
         find("Allow", tap=True, view_class=button)
@@ -183,7 +196,7 @@ def main(apk):
     permissions = adb("shell", "dumpsys", "package", PACKAGE)
     if "android.permission.INTERNET" in permissions:
         raise AssertionError("The installed APK requests Internet permission")
-    check_gps_handoff(button)
+    check_gps_handoff(button, sdk)
     print("Offline setup, automatic camera entry, guide navigation and narration scrubbing passed.")
 
 
