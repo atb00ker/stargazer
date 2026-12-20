@@ -62,7 +62,38 @@ def seek_position(slider, fraction):
     return str(round(left + fraction * (right - left))), str((top + bottom) // 2)
 
 
-def check_narration(button, streaming=False, retry=False):
+def check_background_narration(button, title):
+    before = timestamp("Elapsed Time")
+    adb("shell", "input", "keyevent", "223")  # KEYCODE_SLEEP
+    try:
+        time.sleep(5)
+        assert "mWakefulness=Asleep" in adb("shell", "dumpsys", "power"), "Screen did not go to sleep"
+        service = adb("shell", "dumpsys", "activity", "services", PACKAGE)
+        assert "NarrationService" in service and "isForeground=true" in service
+    finally:
+        adb("shell", "input", "keyevent", "224")  # KEYCODE_WAKEUP
+        adb("shell", "wm", "dismiss-keyguard")
+    find("Pause Story", view_class=button)
+    after_lock = timestamp("Elapsed Time")
+    assert after_lock >= before + 4, "Narration did not advance with the screen off"
+    adb("shell", "input", "keyevent", "3")
+    time.sleep(5)
+    adb("shell", "am", "start", "-W", "-n", ACTIVITY)
+    find("Pause Story", view_class=button)
+    after_home = timestamp("Elapsed Time")
+    assert after_home >= after_lock + 4, "Narration did not advance on Home"
+    back()
+    time.sleep(5)
+    find(title, tap=True, scroll=True)
+    find("Pause Story", view_class=button)
+    assert timestamp("Elapsed Time") >= after_home + 4, "Leaving the story stopped narration"
+    adb("shell", "cmd", "media_session", "dispatch", "pause")
+    find("Resume Story", view_class=button)
+    service = adb("shell", "dumpsys", "activity", "services", PACKAGE)
+    assert "isForeground=true" not in service, "Paused narration left the foreground service running"
+
+
+def check_narration(button, title, streaming=False, retry=False):
     if retry:
         adb("shell", "cmd", "connectivity", "airplane-mode", "enable")
         try:
@@ -99,6 +130,9 @@ def check_narration(button, streaming=False, retry=False):
     assert 0.44 < timestamp("Elapsed Time") / duration < 0.65
     adb("shell", "input", "swipe", *seek_position(slider, 0.54), *seek_position(slider, 0.74), "600")
     assert 0.65 < timestamp("Elapsed Time") / duration < 0.84
+    find("Resume Story", tap=True, view_class=button)
+    find("Pause Story", view_class=button)
+    check_background_narration(button, title)
 
 
 def wait_for_network():
@@ -228,7 +262,7 @@ def main(apk, gps_probe_apk=None, streaming=False, retry=False):
     title = chapter[2]
     sections = [part[3:] for part in chapter[3].split(r"\n\n") if part.startswith("## ")]
     find(title, tap=True, scroll=True)
-    check_narration(button, streaming, retry)
+    check_narration(button, title, streaming, retry)
     find("Contents", tap=True, view_class=button)
     find(sections[-2], tap=True)
     find(sections[-2])

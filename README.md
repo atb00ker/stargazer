@@ -15,8 +15,10 @@ Both editions include all 88 constellations, 1,025 star profiles and the credits
 
 ## Editions
 
-- **Stargazer** includes the complete narration library and works in airplane mode from first launch. Its package requests camera and location access only.
+- **Stargazer** includes the complete narration library and works in airplane mode from first launch. Camera and location are its only runtime permission prompts.
 - **Stargazer Streaming** keeps the guide and charts on the phone and plays narration from the exact GitHub commit used to build the APK. It connects when you ask to play audio. If the connection drops, you can continue reading and retry playback.
+
+In both editions, narration continues when you lock the screen or leave the app. Android's media controls can pause or stop playback. You can resume from the saved position in the Field Guide.
 
 ## Build and check
 

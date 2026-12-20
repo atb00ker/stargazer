@@ -13,7 +13,7 @@ python3 tools/fdroid.py verify "$ANDROID_HOME/build-tools/35.0.0/aapt" \
   app/build/outputs/apk/offline/release/app-offline-release-unsigned.apk
 ```
 
-The Gradle checks reject Internet access in the merged release manifest and Google Play, Google Play Services or Firebase artifacts in the resolved release runtime graph. The packaged APK check reads the binary manifest with Android's aapt. It requires exactly CAMERA, ACCESS_COARSE_LOCATION and ACCESS_FINE_LOCATION. INTERNET, POST_NOTIFICATIONS and other additions fail the check. The app builds from checked-in data and recordings without a Google account, an API key or a speech service.
+The Gradle checks reject Internet access in the merged release manifest and Google Play, Google Play Services or Firebase artifacts in the resolved release runtime graph. The packaged APK check reads the binary manifest with Android's aapt. It allows camera and location plus the foreground media service and wake lock used during narration. INTERNET, POST_NOTIFICATIONS and other additions fail the check. The app builds from checked-in data and recordings without a Google account, an API key or a speech service.
 
 After a successful **Android** workflow on **main**, download these artifacts from the same run.
 
