@@ -28,7 +28,8 @@ def find(label, tap=False, view_class=None, scroll=False):
         for node in tree.iter("node"):
             if view_class and node.get("class") != view_class:
                 continue
-            if any(label.casefold() in node.get(attribute, "").casefold() for attribute in ("text", "content-desc")):
+            if any(label.casefold().replace("’", "'") in node.get(attribute, "").casefold().replace("’", "'")
+                   for attribute in ("text", "content-desc")):
                 if tap:
                     left, top, right, bottom = bounds(node)
                     adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
@@ -126,9 +127,11 @@ def check_disabled_location(button, sdk):
             time.sleep(0.5)
         else:
             raise AssertionError("The system Location Settings screen did not open")
-        back()
-        find("Turn On Device Location", view_class=button)
-        find("Close", tap=True, view_class=button)
+        with device_location(True, sdk):
+            back()
+            find("Don't allow", tap=True)
+            find("Location access is off")
+            find("Close", tap=True, view_class=button)
 
 
 def check_gps_handoff(probe_apk, sdk):
