@@ -17,6 +17,7 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 
 import java.io.IOException;
+import java.net.URL;
 import java.util.Locale;
 
 /** Prepare local audio on entry and connect to streaming audio when requested. */
@@ -80,6 +81,7 @@ final class GuideNarration {
         private int queued = -1;
         private final Runnable tick = this::updateClock;
         private final Runnable connectionTimeout = this::unavailable;
+        private NarrationStream stream;
 
         Controls(String recording, String positionKey) {
             super(activity);
@@ -166,7 +168,8 @@ final class GuideNarration {
                 player.setAudioAttributes(attributes);
                 if (STREAMING) {
                     message("Connecting to narration…");
-                    player.setDataSource(BuildConfig.NARRATION_BASE_URL + recording + ".ogg");
+                    stream = new NarrationStream(new URL(BuildConfig.NARRATION_BASE_URL + recording + ".ogg"));
+                    player.setDataSource(stream);
                     postDelayed(connectionTimeout, 20_000);
                 } else {
                     try (AssetFileDescriptor asset = activity.getAssets().openFd("narration/" + recording + ".ogg")) {
@@ -374,6 +377,10 @@ final class GuideNarration {
 
         private void release() {
             removeCallbacks(connectionTimeout);
+            if (stream != null) {
+                stream.close();
+                stream = null;
+            }
             if (player != null) {
                 player.release();
                 player = null;
