@@ -154,10 +154,16 @@ final class LocationPicker extends Dialog {
     }
 
     private LinearLayout screen() {
-        LinearLayout content = new LinearLayout(activity);
+        LinearLayout content = new LinearLayout(activity) {
+            @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                int width = MeasureSpec.getSize(widthMeasureSpec);
+                int inset = Math.max(activity.dp(18), (width - activity.dp(520)) / 2);
+                setPadding(inset, activity.dp(8), inset, activity.dp(12));
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+            }
+        };
         content.setOrientation(LinearLayout.VERTICAL);
         content.setBackgroundColor(MainActivity.INK);
-        content.setPadding(activity.dp(18), activity.dp(8), activity.dp(18), activity.dp(12));
         content.setFocusableInTouchMode(true);
         return content;
     }
