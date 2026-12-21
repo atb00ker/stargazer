@@ -1,0 +1,28 @@
+:root {
+  /* Logo colours */
+  --sg-night: #101A33;
+  --sg-night-lift: #1C2A4D;
+  --sg-starlight: #F5F1E6;
+  --sg-sky-line: #7FC8F8;
+  --sg-betelgeuse: #F4A261;
+
+  /* Light theme */
+  --sg-canvas: #F7F5EF;
+  --sg-surface: #FFFFFF;
+  --sg-line: #DAD8D0;
+  --sg-fg: #101A33;
+  --sg-muted: #555D6B;
+  --sg-accent: #2B6E9E;
+  --sg-on-accent: #FFFFFF;
+  --sg-highlight: #C8682A;
+}
+[data-theme="dark"], .sg-dark {
+  --sg-canvas: #0B1220;
+  --sg-surface: #16213A;
+  --sg-line: #27324D;
+  --sg-fg: #F5F1E6;
+  --sg-muted: #A9B4C8;
+  --sg-accent: #7FC8F8;
+  --sg-on-accent: #101A33;
+  --sg-highlight: #F4A261;
+}

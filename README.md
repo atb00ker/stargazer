@@ -1,4 +1,14 @@
+<!-- markdownlint-disable MD033 MD041 -->
+
+<div align="center">
+
+<img src="docs/brand/logo/svg/stargazer-icon.svg" width="88" height="88" alt="" />
+
 # Stargazer
+
+[![Android](https://github.com/atb00ker/stargazer/actions/workflows/android.yml/badge.svg)](https://github.com/atb00ker/stargazer/actions/workflows/android.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+</div>
 
 Point an Android phone at the night sky and switch on AR to trace constellation figures over the live rear camera. Tap a mark to identify it and open its field guide entry. The guide also works on its own.
 
