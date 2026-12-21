@@ -3,6 +3,11 @@
     <string name="retry_camera">Retry Camera</string>
     <string name="play_story">Play Story</string>
     <string name="loading_story">Loading Story…</string>
+    <string name="connecting_narration">Connecting to Narration…</string>
+    <string name="buffering_narration">Buffering Narration…</string>
+    <string name="narration_audio_busy">Audio is in use. Try again when it’s available.</string>
+    <string name="streaming_narration_unavailable">Narration unavailable. Check your connection and tap play to retry. You can continue reading.</string>
+    <string name="narration_unavailable">Audio unavailable. Tap play to retry or continue reading.</string>
     <string name="resume_story">Resume Story</string>
     <string name="pause_story">Pause Story</string>
     <string name="stop_gps_search">Stop GPS Search</string>

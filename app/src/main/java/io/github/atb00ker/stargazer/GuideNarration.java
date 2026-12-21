@@ -12,6 +12,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
@@ -47,6 +48,8 @@ final class GuideNarration {
         private final SeekBar seek;
         private final TextView elapsed;
         private final TextView duration;
+        private final LinearLayout noticeRow;
+        private final ProgressBar noticeProgress;
         private final TextView notice;
         private final String title;
         private final Runnable listener = this::render;
@@ -76,10 +79,27 @@ final class GuideNarration {
             setOrientation(VERTICAL);
             setPadding(activity.dp(14), 0, activity.dp(14), activity.dp(10));
             setBackground(activity.panel(MainActivity.SURFACE, 16));
+            noticeRow = new LinearLayout(activity);
+            noticeRow.setGravity(Gravity.CENTER);
+            noticeRow.setBackground(activity.panel(Ui.CONTROL, 12));
+            noticeRow.setPadding(activity.dp(12), activity.dp(8), activity.dp(12), activity.dp(8));
+            noticeRow.setVisibility(GONE);
+            LayoutParams noticeParams = new LayoutParams(-2, -2);
+            noticeParams.gravity = Gravity.CENTER_HORIZONTAL;
+            noticeParams.topMargin = activity.dp(10);
+            addView(noticeRow, noticeParams);
+
+            noticeProgress = new ProgressBar(activity, null, android.R.attr.progressBarStyleSmall);
+            noticeProgress.setIndeterminateTintList(ColorStateList.valueOf(Ui.ACCENT));
+            noticeProgress.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            LayoutParams progressParams = new LayoutParams(activity.dp(16), activity.dp(16));
+            progressParams.setMarginEnd(activity.dp(8));
+            noticeRow.addView(noticeProgress, progressParams);
+
             notice = activity.text("", 14);
+            notice.setGravity(Gravity.CENTER);
             notice.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
-            notice.setVisibility(GONE);
-            addView(notice);
+            noticeRow.addView(notice, new LayoutParams(-2, -2));
 
             seek = new SeekBar(activity);
             seek.setContentDescription("Narration Position");
@@ -142,7 +162,7 @@ final class GuideNarration {
 
         private void render() {
             NarrationService.Status status = service == null
-                    ? new NarrationService.Status(0, 0, false, true, false, null) : service.status(positionKey);
+                    ? new NarrationService.Status(0, 0, false, true, false, 0) : service.status(positionKey);
             boolean ready = status.duration() > 0;
             seek.setEnabled(ready);
             rewind.setEnabled(ready);
@@ -166,8 +186,12 @@ final class GuideNarration {
                 play.setTooltipText(description);
                 Ui.setIcon(play, label == R.string.pause_story ? "pause" : "play", MainActivity.INK);
             }
-            if (!TextUtils.equals(notice.getText(), status.notice())) notice.setText(status.notice());
-            notice.setVisibility(status.notice() == null ? GONE : VISIBLE);
+            int message = status.notice();
+            noticeRow.setVisibility(message == 0 ? GONE : VISIBLE);
+            boolean waiting = message == R.string.connecting_narration || message == R.string.buffering_narration;
+            noticeProgress.setVisibility(waiting ? VISIBLE : GONE);
+            String text = message == 0 ? "" : activity.getString(message);
+            if (!TextUtils.equals(notice.getText(), text)) notice.setText(text);
         }
 
         private void showTime(int milliseconds) {
