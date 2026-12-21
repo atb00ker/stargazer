@@ -60,7 +60,7 @@ public final class NarrationService extends Service {
     private NarrationStream stream;
     private String key;
     private String title;
-    private String notice;
+    private int notice;
     private int duration;
     private int position;
     private int lastSaved;
@@ -77,7 +77,7 @@ public final class NarrationService extends Service {
         NarrationService service() { return NarrationService.this; }
     }
 
-    record Status(int duration, int position, boolean playing, boolean loading, boolean failed, String notice) {}
+    record Status(int duration, int position, boolean playing, boolean loading, boolean failed, int notice) {}
 
     static void play(Context context, String recording, String key, String title) {
         Intent intent = new Intent(context, NarrationService.class).setAction(PLAY)
@@ -166,7 +166,7 @@ public final class NarrationService extends Service {
 
     Status status(String requestedKey) {
         if (!requestedKey.equals(key)) {
-            return new Status(0, positions.getInt(requestedKey, 0), false, false, false, null);
+            return new Status(0, positions.getInt(requestedKey, 0), false, false, false, 0);
         }
         return new Status(duration, position, wantsPlayback, player != null && duration == 0, failed, notice);
     }
@@ -183,13 +183,13 @@ public final class NarrationService extends Service {
         key = requestedKey;
         title = requestedTitle;
         lastSaved = position = positions.getInt(key, 0);
-        notice = null;
+        notice = 0;
         failed = false;
     }
 
     private void prepare(String recording) {
         failed = false;
-        notice = STREAMING ? "Connecting to narration…" : null;
+        notice = STREAMING ? R.string.connecting_narration : 0;
         try {
             player = new MediaPlayer();
             player.setAudioAttributes(attributes);
@@ -218,8 +218,8 @@ public final class NarrationService extends Service {
             });
             player.setOnInfoListener((source, what, extra) -> {
                 if (!STREAMING || source != player) return false;
-                if (what == MediaPlayer.MEDIA_INFO_BUFFERING_START) notice = "Buffering narration…";
-                else if (what == MediaPlayer.MEDIA_INFO_BUFFERING_END) notice = null;
+                if (what == MediaPlayer.MEDIA_INFO_BUFFERING_START) notice = R.string.buffering_narration;
+                else if (what == MediaPlayer.MEDIA_INFO_BUFFERING_END) notice = 0;
                 else return false;
                 changed();
                 return true;
@@ -239,7 +239,7 @@ public final class NarrationService extends Service {
             unavailable();
             return;
         }
-        notice = null;
+        notice = 0;
         if (position >= duration) position = 0;
         if (position != 0) seekTo(position);
         if (player == null) return;
@@ -251,12 +251,12 @@ public final class NarrationService extends Service {
         if (!hasFocus) {
             hasFocus = audio != null && audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
             if (!hasFocus) {
-                notice = "Audio is in use. Try again when it’s available.";
+                notice = R.string.narration_audio_busy;
                 pause();
                 return;
             }
         }
-        notice = null;
+        notice = 0;
         if (position >= duration) seekTo(0);
         startIfReady();
         main.removeCallbacks(tick);
@@ -391,7 +391,7 @@ public final class NarrationService extends Service {
     private void stopPlayback() {
         pause();
         releasePlayer();
-        notice = null;
+        notice = 0;
         changed();
         stopSelf();
     }
@@ -399,8 +399,7 @@ public final class NarrationService extends Service {
     private void unavailable() {
         releasePlayer();
         failed = true;
-        notice = STREAMING ? "Narration unavailable. Check your connection and tap play to retry. You can continue reading."
-                : "Audio unavailable. Tap play to retry or continue reading.";
+        notice = STREAMING ? R.string.streaming_narration_unavailable : R.string.narration_unavailable;
         pause();
     }
 
