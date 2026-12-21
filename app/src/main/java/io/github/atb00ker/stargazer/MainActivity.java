@@ -144,7 +144,7 @@ public final class MainActivity extends Activity {
         skyStatus.setPadding(dp(12), dp(9), dp(12), dp(9));
         skyStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         skyStatus.setVisibility(View.GONE);
-        FrameLayout.LayoutParams statusParams = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
+        FrameLayout.LayoutParams statusParams = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         statusParams.setMargins(dp(16), dp(12), dp(16), 0);
         cameraScreen.addView(skyStatus, statusParams);
 
@@ -208,7 +208,16 @@ public final class MainActivity extends Activity {
         hideParams.setMarginStart(dp(8));
         controls.addView(hideControls, hideParams);
         cameraControls.addView(controls, new LinearLayout.LayoutParams(-1, -2));
-        cameraScreen.addView(cameraControls, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        cameraScreen.addView(cameraControls, new FrameLayout.LayoutParams(-1, -2,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+        cameraScreen.addOnLayoutChangeListener((view, left, top, right, bottom,
+                oldLeft, oldTop, oldRight, oldBottom) -> {
+            int width = right - left;
+            if (width == oldRight - oldLeft) return;
+            capCameraWidth(cameraControls, width, dp(520));
+            capCameraWidth(cameraNotice, width, dp(440));
+            capCameraWidth(skyStatus, width, dp(440));
+        });
 
         setup = new SetupView(this, this::requestCameraPermission, this::chooseLocation,
                 this::openCamera, () -> showGuide(null));
@@ -780,6 +789,14 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -1, 1);
         params.setMarginStart(dp(gap));
         row.addView(button, params);
+    }
+
+    private static void capCameraWidth(View view, int available, int maximum) {
+        FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) view.getLayoutParams();
+        int width = available - params.leftMargin - params.rightMargin > maximum ? maximum : -1;
+        if (params.width == width) return;
+        params.width = width;
+        view.setLayoutParams(params);
     }
 
     private static FrameLayout.LayoutParams fill() {

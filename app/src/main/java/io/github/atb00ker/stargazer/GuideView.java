@@ -146,10 +146,10 @@ final class GuideView extends LinearLayout {
         scroll.post(() -> scroll.scrollTo(0, Math.max(0, currentSection.getTop() - scroll.getHeight() / 2)));
     }
 
-    @Override protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
-        super.onSizeChanged(width, height, oldWidth, oldHeight);
-        int edge = Math.max(0, (width - activity.dp(720)) / 2);
+    @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        int edge = Math.max(0, (MeasureSpec.getSize(widthMeasureSpec) - activity.dp(680)) / 2);
         setPadding(edge, 0, edge, 0);
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec);
     }
 
     @Override protected void onDetachedFromWindow() {
