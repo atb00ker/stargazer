@@ -167,7 +167,8 @@ final class Ui {
                 case "pause": line(8,5, 8,19); line(16,5, 16,19); pen.setStrokeWidth(4); break;
                 case "forward":
                 case "rewind":
-                    path.addArc(3,4,21,22, -90, 312);
+                    // End at twelve o'clock so the arrowhead follows the arc's tangent.
+                    path.addArc(3,4,21,22, -42, 312);
                     line(8,1, 12,4, 8,7);
                     break;
                 case "contents":
