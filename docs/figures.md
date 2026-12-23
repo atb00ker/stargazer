@@ -7,7 +7,7 @@
 | Stars, planets, Sun and Moon | Computed positions. Sizes follow brightness. The Moon and the Sun are drawn much larger than they are. |
 | Phase and tilt of the Moon | Computed from the Sun's position. The dark plains are a simple sketch. |
 | Star colors | A few stars whose color the eye can see are tinted. The rest are white. |
-| Milky Way | The band, its bright center and the dark rift are in the right place. Its clouds and specks are invented. |
+| Milky Way | The band, its bright center and the dark rift are in the right place. Its clouds are invented. |
 | Sky and ground colors | Decoration. The sky stays dark by day. |
 
 ## Figures

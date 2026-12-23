@@ -186,7 +186,7 @@ public final class MainActivity extends Activity {
         heading.setPadding(dp(12), dp(8), dp(12), 0);
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackground(panel(0x990b1220, 18));
+        bar.setBackground(panel(0xc80b1220, 18));
         bar.setPadding(dp(14), dp(4), dp(4), dp(4));
         TextClock clock = new TextClock(this);
         clock.setTextColor(PAPER);

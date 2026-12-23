@@ -69,7 +69,7 @@ final class SkyArt {
     }
 
     void star(Canvas canvas, String id, float x, float y, double magnitude) {
-        float radius = density * (float) (2.2 + 7 * Math.pow(10, -0.16 * (magnitude + 1.5)));
+        float radius = density * (float) (2.4 + 11 * Math.pow(10, -0.16 * (magnitude + 1.5)));
         glow(canvas, TINTS.getOrDefault(id, WHITE), x, y, radius);
     }
 
@@ -252,8 +252,7 @@ final class SkyArt {
                     float mist = 0.6f * Figures.between(coarse, cells / 4 + 2, along / 4, y * 5f / height)
                             + 0.4f * Figures.between(fine, cells + 2, along, y * 20f / height);
                     float light = band(longitude, latitude, mist);
-                    boolean speck = random.nextFloat() < 0.03f * light;
-                    pixels[y * width + x] = Math.round(255 * Math.min(1, light * 0.5f + (speck ? 0.3f : 0))) << 24 | 0xc3d2f4;
+                    pixels[y * width + x] = Math.round(255 * Math.min(1, light * 0.5f)) << 24 | 0xc3d2f4;
                 }
             }
             int first = slice;
