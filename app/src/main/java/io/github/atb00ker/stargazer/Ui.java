@@ -202,6 +202,7 @@ final class Ui {
                         line(3,y,x-3,y); circle(x,y,2.5f); line(x+3,y,21,y);
                     }
                     break;
+                case "menu": line(3,6, 21,6); line(3,12, 21,12); line(3,18, 21,18); break;
                 case "constellation":
                     line(4,15, 9,8, 14,13, 20,5); line(14,13, 19,19);
                     circle(4,15,1.3f); circle(9,8,1.3f); circle(14,13,1.3f);

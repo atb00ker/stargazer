@@ -74,9 +74,9 @@ def check_night_mode(button):
     find("Turn On Night Mode", tap=True, view_class=button)
     find("Turn Off Night Mode", view_class=button)
     picture("night")
-    find("Settings", tap=True, view_class=button)
+    find("Menu", tap=True, view_class=button)
     find("Automatic Sky Tracking")
-    picture("night-settings")
+    picture("night-menu")
     back()
     adb("shell", "am", "force-stop", PACKAGE)
     adb("shell", "am", "start", "-W", "-n", ACTIVITY)
@@ -90,7 +90,7 @@ def back():
 
 
 def check_camera_controls(button):
-    labels = ("AR On", "Switch to VR", "Tours", "Settings", "Hide Camera Controls")
+    labels = ("AR On", "Switch to VR", "Menu", "Hide Camera Controls")
     positions = [bounds(find(label, view_class=button)) for label in labels]
     assert all(rect[1::2] == positions[0][1::2] for rect in positions), "Camera controls are not in one row"
     assert all(left[2] < right[0] for left, right in zip(positions, positions[1:])), "Camera buttons touch"
@@ -102,7 +102,7 @@ def check_camera_controls(button):
                    for node in tree.iter("node")), "Camera controls are still visible"
     left, top, right, bottom = bounds(reveal)
     adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
-    find("Tours", view_class=button)
+    find("Menu", view_class=button)
     find("Hide Camera Controls", tap=True, view_class=button)
     find("Show Camera Controls")
     back()
@@ -170,6 +170,8 @@ def aim(heading, altitude):
 def check_tour(button):
     """Follow the spoken directions until the tour introduces its first stop."""
     aim(180, 40)
+    find("Menu", tap=True, view_class=button)
+    picture("menu")
     find("Tours", tap=True, view_class=button)
     find("Everything here is above the horizon")
     audit("Tours")
@@ -204,7 +206,7 @@ def check_tour(button):
     find("Next", tap=True, view_class=button)
     find("Previous", view_class=button)
     find("End Tour", tap=True, view_class=button)
-    find("Tours", view_class=button)
+    find("Menu", view_class=button)
     print(f"Tour arrived facing {heading:.0f} degrees and {altitude:.0f} degrees up.")
 
 
@@ -223,7 +225,7 @@ def check_drawn_sky(button):
     assert camera_events("DISCONNECT") == camera_events("CONNECT"), "The drawn sky kept the camera open"
     audit("Drawn sky")
     check_tour(button)
-    find("Settings", tap=True, view_class=button)
+    find("Menu", tap=True, view_class=button)
     assert find("Constellation Figures").get("checked") == "true"
     back()
     adb("shell", "am", "force-stop", PACKAGE)
@@ -240,7 +242,7 @@ def check_camera_lifecycle(button):
         for rotation in ("1", "3", "0"):
             adb("shell", "settings", "put", "system", "user_rotation", rotation)
             time.sleep(2)
-            left, top, right, bottom = bounds(find("Settings", view_class=button))
+            left, top, right, bottom = bounds(find("Menu", view_class=button))
             screen = bounds(window().find("node"))
             assert (screen[2] > screen[3]) == (rotation != "0"), "The screen did not rotate"
             assert right <= screen[2] and bottom <= screen[3], "Rotation pushed the controls off screen"
@@ -271,9 +273,9 @@ def check_large_text(button):
         adb("shell", "am", "start", "-W", "-n", ACTIVITY)
         find("AR Off", view_class=button)
         audit("Camera with large text")
-        find("Settings", tap=True, view_class=button)
+        find("Menu", tap=True, view_class=button)
         find("Automatic Sky Tracking")
-        audit("Settings with large text")
+        audit("Menu with large text")
         find("Field Guide", tap=True)
         find("Find a constellation or star")
         audit("Field Guide with large text")
@@ -567,8 +569,8 @@ def main(apk, gps_probe_apk=None, streaming=False, retry=False):
     check_camera_lifecycle(button)
     check_sky_taps(button)
     check_drawn_sky(button)
-    find("Settings", tap=True, view_class=button)
-    audit("Settings")
+    find("Menu", tap=True, view_class=button)
+    audit("Menu")
     assert find("Automatic Sky Tracking").get("checked") == "true"
     find("Location", tap=True, view_class=button)
     find("Tokyo,")
@@ -580,7 +582,7 @@ def main(apk, gps_probe_apk=None, streaming=False, retry=False):
     find("AR off", tap=True)
     find("AR on")
     check_camera_controls(button)
-    find("Settings", tap=True, view_class=button)
+    find("Menu", tap=True, view_class=button)
     find("Automatic Sky Tracking", tap=True)
     back()
     time.sleep(2)
@@ -589,7 +591,7 @@ def main(apk, gps_probe_apk=None, streaming=False, retry=False):
     adb("shell", "am", "force-stop", PACKAGE)
     adb("shell", "am", "start", "-W", "-n", ACTIVITY)
     find("AR Off", tap=True, view_class=button)
-    find("Settings", tap=True, view_class=button)
+    find("Menu", tap=True, view_class=button)
     assert find("Automatic Sky Tracking", tap=True).get("checked") == "false"
     assert find("Automatic Sky Tracking").get("checked") == "true"
     find("Field guide", tap=True)

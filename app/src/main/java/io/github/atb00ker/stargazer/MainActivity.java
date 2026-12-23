@@ -290,8 +290,7 @@ public final class MainActivity extends Activity {
             getPreferences(MODE_PRIVATE).edit().putBoolean("drawnSky", drawn).apply();
         });
         addControl(controls, viewAction, "camera", 6);
-        addControl(controls, button("Tours", this::chooseTour), "constellation", 6);
-        addControl(controls, button("Settings", this::showCameraSettings), "settings", 6);
+        addControl(controls, button("Menu", this::showMenu), "menu", 6);
         hideControls = Ui.iconButton(this, "down", "Hide Camera Controls", () -> setControlsHidden(true));
         LinearLayout.LayoutParams hideParams = new LinearLayout.LayoutParams(dp(48), -1);
         hideParams.setMarginStart(dp(6));
@@ -571,13 +570,13 @@ public final class MainActivity extends Activity {
         actions.addView(detail);
         for (String id : choices) {
             boolean moon = SkyView.MOON.equals(id);
-            settingsLink(actions, SkyDetails.title(catalog, id), moon ? "moon" : "star", () -> {
+            menuLink(actions, SkyDetails.title(catalog, id), moon ? "moon" : "star", () -> {
                 sheet.dismiss();
                 selectInPreview(id);
             });
         }
         if (sky.aligned()) {
-            settingsLink(actions, "Reset Alignment", "close", () -> {
+            menuLink(actions, "Reset Alignment", "close", () -> {
                 sheet.dismiss();
                 sky.resetAlignment();
             });
@@ -605,7 +604,7 @@ public final class MainActivity extends Activity {
         list.addView(intro);
         for (Tour choice : tours) {
             int count = choice.stops.size();
-            settingsLink(list, choice.title + "\n" + choice.detail + " · " + count + (count == 1 ? " stop" : " stops"),
+            menuLink(list, choice.title + "\n" + choice.detail + " · " + count + (count == 1 ? " stop" : " stops"),
                     "constellation", () -> {
                         sheet.dismiss();
                         startTour(choice);
@@ -712,16 +711,37 @@ public final class MainActivity extends Activity {
         hideControls.setAlpha(1f);
     }
 
-    private void showCameraSettings() {
+    private void showMenu() {
         finishAlignment();
         ScrollView scroll = new ScrollView(this);
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(body);
-        Dialog dialog = Ui.sheet(this, "Settings", scroll);
+        Dialog dialog = Ui.sheet(this, "Menu", scroll);
 
-        Switch tracking = settingsSwitch("Automatic Sky Tracking", automaticTracking);
-        body.addView(tracking, new LinearLayout.LayoutParams(-1, -2));
+        menuLink(body, "Tours", "constellation", () -> {
+            dialog.dismiss();
+            chooseTour();
+        });
+        menuLink(body, "Field Guide", "book", () -> {
+            dialog.dismiss();
+            showGuide(null);
+        });
+        menuLink(body, "Location", "pin", () -> {
+            dialog.dismiss();
+            chooseLocation();
+        });
+        if (!drawn) {
+            menuLink(body, "Align the Sky", "compass", () -> {
+                dialog.dismiss();
+                alignmentAction();
+            });
+        }
+
+        Switch tracking = menuSwitch("Automatic Sky Tracking", automaticTracking);
+        LinearLayout.LayoutParams trackingParams = new LinearLayout.LayoutParams(-1, -2);
+        trackingParams.topMargin = dp(10);
+        body.addView(tracking, trackingParams);
         TextView detail = text("", 14);
         detail.setTextColor(MUTED);
         detail.setLineSpacing(dp(2), 1);
@@ -758,32 +778,18 @@ public final class MainActivity extends Activity {
             updateOverlay();
             describe.run();
         });
-        Switch figures = settingsSwitch("Constellation Figures", figuresShown);
+        Switch figures = menuSwitch("Constellation Figures", figuresShown);
         figures.setOnCheckedChangeListener((view, enabled) -> {
             figuresShown = enabled;
             getPreferences(MODE_PRIVATE).edit().putBoolean("figures", enabled).apply();
             sky.showFigures(enabled);
         });
         body.addView(figures, new LinearLayout.LayoutParams(-1, -2));
-        if (!drawn) {
-            settingsLink(body, "Align the Sky", "compass", () -> {
-                dialog.dismiss();
-                alignmentAction();
-            });
-        }
-        settingsLink(body, "Location", "pin", () -> {
-            dialog.dismiss();
-            chooseLocation();
-        });
-        settingsLink(body, "Field Guide", "book", () -> {
-            dialog.dismiss();
-            showGuide(null);
-        });
         dialog.show();
         describe.run();
     }
 
-    private Switch settingsSwitch(String label, boolean checked) {
+    private Switch menuSwitch(String label, boolean checked) {
         Switch choice = new Switch(this);
         choice.setText(label);
         choice.setTextColor(PAPER);
@@ -798,7 +804,7 @@ public final class MainActivity extends Activity {
         return choice;
     }
 
-    private void settingsLink(LinearLayout body, String label, String icon, Runnable action) {
+    private void menuLink(LinearLayout body, String label, String icon, Runnable action) {
         Button link = button(label, action);
         link.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         link.setCompoundDrawablesRelative(Ui.icon(this, icon, PAPER, 21), null,
@@ -929,7 +935,7 @@ public final class MainActivity extends Activity {
     private void reportStaleFix() {
         if (!cameraMode || staleReported || fixAge().isEmpty()) return;
         staleReported = true;
-        Toast.makeText(this, "Your location is from " + fixAge() + ". If you have moved, update it in Settings.",
+        Toast.makeText(this, "Your location is from " + fixAge() + ". If you have moved, update it in the menu.",
                 Toast.LENGTH_LONG).show();
     }
 

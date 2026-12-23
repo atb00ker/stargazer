@@ -19,15 +19,15 @@ Point an Android phone at the night sky and switch on AR to trace constellation 
 3. The camera opens as soon as both setup checks are ready. Turn on AR and point at a recognizable bright star. If the app reports uncertain heading, step away from metal or magnets and move the phone slowly through a figure eight.
 4. Tap a star, line or label. Use **Read Entry** for the full article, then **Back** to return. Tap **AR On** to clear the overlay.
 
-Hold the phone steady with the Moon, a planet or a bright star in view. After about two seconds the app recognizes it and corrects the compass and tilt. One very bright object is enough, and patterns such as Orion's Belt work too. You can also open **Settings → Align the Sky**, choose what you see and tap it in the camera view.
+Hold the phone steady with the Moon, a planet or a bright star in view. After about two seconds the app recognizes it and corrects the compass and tilt. One very bright object is enough, and patterns such as Orion's Belt work too. You can also open **Menu → Align the Sky**, choose what you see and tap it in the camera view.
 
-Open **Settings** in the camera bar to change **Location**, browse the **Field Guide** or turn off **Constellation Figures** or **Automatic Sky Tracking**. Settings also names the object that the camera last recognized.
+Open **Menu** in the camera bar for **Tours**, the **Field Guide** and **Location**, or to turn off **Constellation Figures** or **Automatic Sky Tracking**. The menu also names the object that the camera last recognized.
 
 The camera fills the screen. The bar at the top shows the time and, with AR on, the direction and height that the phone points at. Use the down arrow in the camera bar to hide the controls and keep only that bar. Tap the sky to show them again.
 
 Tap **VR** to replace the camera with a painted sky that follows the phone. It shows the stars, planets, the Moon with its current phase, the Milky Way and cloud-like constellation figures. It also works under cloud and by day. The [figure notes](docs/figures.md) say which parts are real. Tap **Camera** to return.
 
-**Tours** walk through what is above the horizon now, such as tonight's highlights, the planets or the zodiac. An arrow and short directions lead to each stop. When you arrive, the app says what you are looking at. **Find in Sky** in a field guide entry leads to a single object in the same way.
+**Menu → Tours** walks through what is above the horizon now, such as tonight's highlights, the planets or the zodiac. An arrow and short directions lead to each stop. When you arrive, the app says what you are looking at. **Find in Sky** in a field guide entry leads to a single object in the same way.
 
 The moon button in the top bar turns on **Night Mode**. The whole app becomes dim red, so your eyes stay used to the dark. Lower the screen brightness as well.
 

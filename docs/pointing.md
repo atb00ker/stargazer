@@ -33,11 +33,11 @@ The first is corrected in sky coordinates and the second in camera coordinates. 
 
 Every recognized object is a sighting: the phone's pose, the direction in the camera and the true direction. A small weighted least squares fit finds the turn, tilt, sideways offset and roll that explain all sightings, pulled toward no correction. A sighting counts most in the pose that gave it and less as it ages or the phone turns away. The object in view therefore lands on its mark, and earlier ones still help elsewhere. An automatic sighting expires after ten minutes. The overlay moves at up to four degrees per second, so it never jumps.
 
-With AR on, **Settings → Align the Sky** lists the bright objects near the middle of the view. Choose one and tap the real object. A tap replaces everything seen before and stays until you change the location, return to setup or choose **Reset Alignment**.
+With AR on, **Menu → Align the Sky** lists the bright objects near the middle of the view. Choose one and tap the real object. A tap replaces everything seen before and stays until you change the location, return to setup or choose **Reset Alignment**.
 
 ## Automatic Sky Tracking
 
-The switch in **Settings** is on by default. Foreground AR requests a second Camera2 stream with the same aspect as the preview. The app samples brightness up to 2.5 times per second, skips frames while busy and reduces the sampling rate on slow devices. Unsupported streams or repeated processing overruns return to ordinary preview. The analysis buffer stays in memory and is released on exit. Where the lens reports calibrated focus distances, the camera focuses at infinity, because autofocus hunts in the dark and blurs stars. It also allows the longest exposure that the preview offers.
+The switch in **Menu** is on by default. Foreground AR requests a second Camera2 stream with the same aspect as the preview. The app samples brightness up to 2.5 times per second, skips frames while busy and reduces the sampling rate on slow devices. Unsupported streams or repeated processing overruns return to ordinary preview. The analysis buffer stays in memory and is released on exit. Where the lens reports calibrated focus distances, the camera focuses at infinity, because autofocus hunts in the dark and blurs stars. It also allows the longest exposure that the preview offers.
 
 The matcher works in camera sensor coordinates at capture time. For unknown camera clocks it waits for 300 ms of stable orientation. It measures the grain in each part of the picture and keeps compact spots that stand well above it. Then it tries, in this order:
 

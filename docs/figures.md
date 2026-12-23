@@ -12,7 +12,7 @@
 
 ## Figures
 
-Stargazer's own drawings show what each of the 88 constellations stands for. They appear in the drawn sky and over the camera. The figure in the middle of the view is the clearest. **Settings → Constellation Figures** turns them off. Artists have always drawn these differently, so treat a figure as an aid to memory.
+Stargazer's own drawings show what each of the 88 constellations stands for. They appear in the drawn sky and over the camera. The figure in the middle of the view is the clearest. **Menu → Constellation Figures** turns them off. Artists have always drawn these differently, so treat a figure as an aid to memory.
 
 `app/src/main/assets/figures.tsv` holds one row per constellation: its abbreviation, the center in J2000.0 right ascension and declination, and shapes separated by semicolons. Points are degrees west and north of the center, measured along great circles.
 
