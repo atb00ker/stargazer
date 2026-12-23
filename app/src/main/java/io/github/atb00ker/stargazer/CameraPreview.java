@@ -55,7 +55,8 @@ final class CameraPreview implements TextureView.SurfaceTextureListener {
     private boolean requested;
     private boolean opening;
     private boolean parked;
-    private CaptureRequest repeating;
+    private CaptureRequest previewOnly;
+    private CaptureRequest withAnalysis;
     private int generation;
     private int configuration;
     private Size stream;
@@ -79,9 +80,10 @@ final class CameraPreview implements TextureView.SurfaceTextureListener {
         if (analysisRequested == enabled) return;
         analysisRequested = enabled;
         analysisFailed = false;
-        if (device != null && surface != null && !parked && enabled != (analysis != null)) {
-            configureSession();
-        }
+        if (device == null || surface == null || parked) return;
+        // Once a session has both streams, switching only changes the request. The preview never stops.
+        if (enabled && analysis == null) configureSession();
+        else if (session != null) repeat();
     }
 
     void start() {
@@ -140,7 +142,7 @@ final class CameraPreview implements TextureView.SurfaceTextureListener {
         if (analysis != null) analysis.close();
         session = null;
         analysis = null;
-        repeating = null;
+        previewOnly = withAnalysis = null;
     }
 
     private void fail(String message) {
@@ -269,14 +271,17 @@ final class CameraPreview implements TextureView.SurfaceTextureListener {
             }
             CaptureRequest.Builder request = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
             request.addTarget(surface);
-            Surface analysisSurface = enableAnalysis ? analysis.reader.getSurface() : null;
-            if (analysisSurface != null) request.addTarget(analysisSurface);
             // Keep the image tied to the lens rather than digitally moving it during turns.
             if (hasVideoStabilization) {
                 request.set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
                         CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF);
             }
-            repeating = request.build();
+            previewOnly = request.build();
+            Surface analysisSurface = enableAnalysis ? analysis.reader.getSurface() : null;
+            if (analysisSurface != null) {
+                request.addTarget(analysisSurface);
+                withAnalysis = request.build();
+            }
             device.createCaptureSession(analysisSurface == null ? Collections.singletonList(surface)
                     : Arrays.asList(surface, analysisSurface), new CameraCaptureSession.StateCallback() {
                 @Override public void onConfigured(CameraCaptureSession configured) {
@@ -329,7 +334,8 @@ final class CameraPreview implements TextureView.SurfaceTextureListener {
 
     private void repeat() {
         try {
-            session.setRepeatingRequest(repeating, captures, main);
+            session.setRepeatingRequest(analysisRequested && withAnalysis != null ? withAnalysis : previewOnly,
+                    captures, main);
         } catch (CameraAccessException | IllegalArgumentException | IllegalStateException failure) {
             if (analysis != null) fallback();
             else fail("Preview interrupted. Tap to retry.");

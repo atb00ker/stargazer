@@ -2,6 +2,7 @@ package io.github.atb00ker.stargazer;
 
 import org.junit.Test;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -11,6 +12,13 @@ public final class FixQualityTest {
     @Test public void acceptsRecentGpsAndApproximateFixes() {
         assertTrue(FixQuality.usable(10, -20, 10, NOW, NOW));
         assertTrue(FixQuality.usable(-41, 174, 18_000, NOW - 120_000_000_000L, NOW));
+    }
+
+    @Test public void reportsTheAgeOfAnOldFix() {
+        long hour = 3_600_000_000_000L;
+        assertEquals("", FixQuality.age(NOW, NOW + hour - 1));
+        assertEquals("1 hour ago", FixQuality.age(NOW, NOW + hour));
+        assertEquals("5 hours ago", FixQuality.age(NOW, NOW + 5 * hour + 1));
     }
 
     @Test public void rejectsStaleFutureAndInvalidFixes() {

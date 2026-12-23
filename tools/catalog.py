@@ -28,6 +28,37 @@ ENGLISH = {
     "Her": "Hero", "Ind": "Indian", "Ori": "Hunter", "Peg": "Winged Horse",
     "Per": "Hero Perseus", "Phe": "Phoenix", "Pyx": "Mariner’s Compass",
 }
+GENITIVES = dict(pair.split(":") for pair in (
+    "And:Andromedae Ant:Antliae Aps:Apodis Aqr:Aquarii Aql:Aquilae Ara:Arae Ari:Arietis Aur:Aurigae "
+    "Boo:Boötis Cae:Caeli Cam:Camelopardalis Cnc:Cancri CVn:Canum_Venaticorum CMa:Canis_Majoris "
+    "CMi:Canis_Minoris Cap:Capricorni Car:Carinae Cas:Cassiopeiae Cen:Centauri Cep:Cephei Cet:Ceti "
+    "Cha:Chamaeleontis Cir:Circini Col:Columbae Com:Comae_Berenices CrA:Coronae_Australis "
+    "CrB:Coronae_Borealis Crv:Corvi Crt:Crateris Cru:Crucis Cyg:Cygni Del:Delphini Dor:Doradus "
+    "Dra:Draconis Equ:Equulei Eri:Eridani For:Fornacis Gem:Geminorum Gru:Gruis Her:Herculis "
+    "Hor:Horologii Hya:Hydrae Hyi:Hydri Ind:Indi Lac:Lacertae Leo:Leonis LMi:Leonis_Minoris "
+    "Lep:Leporis Lib:Librae Lup:Lupi Lyn:Lyncis Lyr:Lyrae Men:Mensae Mic:Microscopii Mon:Monocerotis "
+    "Mus:Muscae Nor:Normae Oct:Octantis Oph:Ophiuchi Ori:Orionis Pav:Pavonis Peg:Pegasi Per:Persei "
+    "Phe:Phoenicis Pic:Pictoris Psc:Piscium PsA:Piscis_Austrini Pup:Puppis Pyx:Pyxidis Ret:Reticuli "
+    "Sge:Sagittae Sgr:Sagittarii Sco:Scorpii Scl:Sculptoris Sct:Scuti Ser:Serpentis Sex:Sextantis "
+    "Tau:Tauri Tel:Telescopii Tri:Trianguli TrA:Trianguli_Australis Tuc:Tucanae UMa:Ursae_Majoris "
+    "UMi:Ursae_Minoris Vel:Velorum Vir:Virginis Vol:Volantis Vul:Vulpeculae").replace("_", "\xa0").split(" "))
+GREEK = dict(zip("Alp Bet Gam Del Eps Zet Eta The Iot Kap Lam Mu Nu Xi Omi Pi Rho Sig Tau Ups Phi Chi Psi Ome".split(), zip(
+    "Alpha Beta Gamma Delta Epsilon Zeta Eta Theta Iota Kappa Lambda Mu Nu Xi Omicron Pi Rho Sigma Tau Upsilon "
+    "Phi Chi Psi Omega".split(), "αβγδεζηθικλμνξοπρστυφχψω")))
+# Everyday names that a reader may look for. They only help the search.
+STAR_ALIASES = {
+    "Polaris": ["North Star", "Pole Star"], "Sirius": ["Dog Star"],
+    "Algol": ["Demon Star"], "Arcturus": ["Spring Triangle"], "Spica": ["Spring Triangle"], "Denebola": ["Spring Triangle"],
+    "Vega": ["Summer Triangle"], "Deneb": ["Summer Triangle"], "Altair": ["Summer Triangle"],
+    "Betelgeuse": ["Winter Triangle"], "Procyon": ["Winter Triangle"],
+}
+FIGURE_ALIASES = {
+    "UMa": ["Big Dipper", "The Plough"], "UMi": ["Little Dipper"], "Cyg": ["Northern Cross"],
+    "Ori": ["Orion’s Belt"], "Tau": ["Pleiades", "Seven Sisters", "Hyades"], "Sgr": ["Teapot"],
+    "Peg": ["Great Square"], "Leo": ["Sickle"], "Her": ["Keystone"], "Aqr": ["Water Jar"],
+    "Psc": ["Circlet"], "Aur": ["The Kids"], "Vel": ["False Cross", "Argo Navis"],
+    "Car": ["False Cross", "Argo Navis"], "Pup": ["Argo Navis"], "Cen": ["Southern Pointers"],
+}
 TIPS = {
     "Sirius": "Follow Orion’s Belt southeast. Low in the sky, Sirius can flash several colors as its light passes through turbulent air.",
     "Canopus": "Look well south of Sirius. From the northern tropics, choose a clear horizon and catch it at its highest.",
@@ -100,6 +131,26 @@ def profile(row):
     return " ".join(filter(None, [tip, brightness, f"Apparent magnitude {magnitude:.2f}.", measurement]))
 
 
+def designations(row):
+    """The designation to show, then every other form that the search should find."""
+    code = row["con"]
+    genitive = GENITIVES[code]
+    shown, forms = [], []
+    if row["bayer"]:
+        letter, _, index = row["bayer"].partition("-")
+        name, symbol = GREEK[letter]
+        index = index.translate(str.maketrans("123456789", "¹²³⁴⁵⁶⁷⁸⁹"))
+        shown.append(f"{name}{index} {genitive}")
+        for number in dict.fromkeys([index, ""]):
+            forms += [f"{name}{number} {genitive}", f"{name}{number} {code}",
+                      f"{symbol}{number} {genitive}", f"{symbol}{number} {code}"]
+    if row["flam"]:
+        shown.append(f"{row['flam']} {genitive}")
+        forms += [shown[-1], f"{row['flam']} {code}"]
+    forms += STAR_ALIASES.get(row["proper"], [])
+    return (shown or [""])[0], [form for form in forms if form not in shown[:1]]
+
+
 def read_stars(path, endpoints):
     stars = {}
     with path.open(encoding="utf-8") as source:
@@ -111,9 +162,10 @@ def read_stars(path, endpoints):
             if magnitude > 4.5 and hip not in endpoints:
                 continue
             require(hip not in stars, f"Duplicate HIP {hip}")
-            name = row["proper"] or f"HIP {hip}"
+            designation, aliases = designations(row)
+            name = row["proper"] or designation or f"HIP {hip}"
             stars[hip] = (hip, name, round(float(row["ra"]) * 15, 6), float(row["dec"]),
-                          magnitude, row["con"], profile(row))
+                          magnitude, row["con"], profile(row), designation, " / ".join(aliases))
     by_constellation = {}
     for star in stars.values():
         by_constellation.setdefault(star[5], []).append(star)
@@ -125,7 +177,7 @@ def read_stars(path, endpoints):
         angle = separation(star, reference)
         spacing = f"{angle:.1f}°" if angle >= 0.1 else "less than 0.1°"
         guidance = f"Look {spacing} from {reference[1]} on the sky."
-        stars[hip] = (*star[:-1], f"{star[-1]} {guidance}")
+        stars[hip] = (*star[:6], f"{star[6]} {guidance}", *star[7:])
     return stars
 
 
@@ -174,17 +226,18 @@ def generate(directory):
         article = r"\n\n".join([note, scale, observing_window(first)])
         constellations.append((code, names["native"], ENGLISH.get(code, names["english"]),
                                " ".join(f"{start}-{end}" for start, end in edges),
-                               article, " ".join(map(str, notable)), related))
+                               article, " ".join(map(str, notable)), related, " / ".join(FIGURE_ALIASES.get(code, []))))
     return {"stars.tsv": serialize(sorted(stars.values())), "constellations.tsv": serialize(sorted(constellations))}
 
 
 def validate(files):
     stars = {}
     for line in files["stars.tsv"].decode().splitlines():
-        hip, name, ascension, declination, magnitude, code, story = line.split("\t")
+        hip, name, ascension, declination, magnitude, code, story, designation, aliases = line.split("\t")
         require(int(hip) > 0 and hip not in stars and name and len(story) > 40, line)
         require(0 <= float(ascension) < 360 and -90 <= float(declination) <= 90, line)
         require(-2 < float(magnitude) < 12, line)
+        require(not name.startswith("HIP ") or (name == f"HIP {hip}" and not designation), line)
         stars[hip] = (name, float(ascension), float(declination), float(magnitude), code)
     require(len(stars) == len({star[0] for star in stars.values()}), "Duplicate display names")
     require(stars["32349"] == ("Sirius", 101.287215, -16.716116, -1.44, "CMa"), stars["32349"])
@@ -195,7 +248,7 @@ def validate(files):
     require(len({row[4].split(r"\n")[0] for row in figures}) == 88, "Duplicate article")
     endpoints = set()
     edge_count = 0
-    for code, latin, english, diagram, article, notable, related in figures:
+    for code, latin, english, diagram, article, notable, related, _ in figures:
         require(latin and english and len(article) > 300 and "local solar time" in article, code)
         require(len(set(related.split()) & (codes - {code})) == 2, related)
         members = set()

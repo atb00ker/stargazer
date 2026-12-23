@@ -14,6 +14,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.TextureView;
@@ -47,6 +48,8 @@ public final class MainActivity extends Activity {
     private Button toggle;
     private boolean automaticTracking, analysisUnavailable;
     private String locationName;
+    private long fixTime;  // Elapsed realtime of a device fix, zero for a chosen place.
+    private boolean staleReported;
     private LinearLayout cameraNotice;
     private Button cameraAction;
     private TextView cameraStatus;
@@ -228,7 +231,7 @@ public final class MainActivity extends Activity {
         if (prefs.contains("latitude")) {
             setLocation(Double.longBitsToDouble(prefs.getLong("latitude", 0)),
                     Double.longBitsToDouble(prefs.getLong("longitude", 0)),
-                    prefs.getString("locationName", "Saved Coordinates"));
+                    prefs.getString("locationName", "Saved Coordinates"), 0);
         }
         refreshSetup();
         new Thread(() -> {
@@ -266,6 +269,7 @@ public final class MainActivity extends Activity {
         }
         resumeCameraIfReady();
         advanceSetupIfReady();
+        reportStaleFix();
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
@@ -303,7 +307,7 @@ public final class MainActivity extends Activity {
     private void refreshSetup() {
         boolean granted = cameraGranted();
         if (granted) cameraPermissionBlocked = false;
-        setup.render(granted, locationName, cameraPermissionBlocked);
+        setup.render(granted, locationName(), cameraPermissionBlocked);
     }
 
     private void advanceSetupIfReady() {
@@ -601,7 +605,8 @@ public final class MainActivity extends Activity {
                         ? "Device Location" : "Approximate Device Location";
                 getPreferences(MODE_PRIVATE).edit().remove("latitude").remove("longitude")
                         .remove("locationName").apply();
-                setLocation(location.getLatitude(), location.getLongitude(), name);
+                setLocation(location.getLatitude(), location.getLongitude(), name,
+                        location.getElapsedRealtimeNanos());
                 locationPicker.dismiss();
             }
 
@@ -642,7 +647,19 @@ public final class MainActivity extends Activity {
     }
 
     String locationName() {
-        return locationName;
+        String age = fixAge();
+        return age.isEmpty() ? locationName : locationName + " · " + age;
+    }
+
+    private String fixAge() {
+        return fixTime == 0 ? "" : FixQuality.age(fixTime, SystemClock.elapsedRealtimeNanos());
+    }
+
+    private void reportStaleFix() {
+        if (!cameraMode || staleReported || fixAge().isEmpty()) return;
+        staleReported = true;
+        Toast.makeText(this, "Your location is from " + fixAge() + ". If you have moved, update it in Settings.",
+                Toast.LENGTH_LONG).show();
     }
 
     private void stopPositioning() {
@@ -653,12 +670,14 @@ public final class MainActivity extends Activity {
     void saveLocation(double latitude, double longitude, String name) {
         getPreferences(MODE_PRIVATE).edit().putLong("latitude", Double.doubleToLongBits(latitude))
                 .putLong("longitude", Double.doubleToLongBits(longitude)).putString("locationName", name).apply();
-        setLocation(latitude, longitude, name);
+        setLocation(latitude, longitude, name, 0);
         if (locationPicker != null) locationPicker.dismiss();
     }
 
-    private void setLocation(double latitude, double longitude, String name) {
+    private void setLocation(double latitude, double longitude, String name, long fixTime) {
         havingLocation = true;
+        this.fixTime = fixTime;
+        staleReported = false;
         locationName = name;
         sky.setLocation(latitude, longitude);
         refreshSetup();

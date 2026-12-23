@@ -99,7 +99,7 @@ public class SkyTrackingTest {
         byte[] image = new byte[960 * 720];
         double c = cos(toRadians(2)), s = sin(toRadians(2));
         for (double[] star : coordinates) {
-            stars.add(new Catalog.Star(1,"",star[0],star[1],1,""));
+            stars.add(new Catalog.Star(1,"",star[0],star[1],1,"","",""));
             double hour = toRadians(star[0] - 99.9678);
             double x = sin(hour), y = tan(toRadians(star[1])), z = cos(hour);
             int px = (int) round(480 + 800 * (c*x + s*z) / (c*z - s*x));
