@@ -1,6 +1,7 @@
 package io.github.atb00ker.stargazer;
 
 import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
@@ -19,6 +20,7 @@ import java.util.Random;
 final class SkyArt {
     private static final int LONG_SIDE = 256;
     private static final int SLICES = 12;
+    private static final int DUSK_STEPS = 256;
     private static final int WHITE = 0xffe9f1ff;
     /** Stars whose color is plain to the eye. */
     private static final Map<String, Integer> TINTS = new HashMap<>();
@@ -45,8 +47,7 @@ final class SkyArt {
     private final RectF oval = new RectF();
     private final RectF target = new RectF();
     private final Map<Integer, Bitmap> glows = new HashMap<>();
-    private final LinearGradient dusk = new LinearGradient(0, 0, 0, 1,
-            new int[]{0xff030611, 0xff07102a, 0xff122448, 0xff27406a}, new float[]{0, 0.45f, 0.8f, 1}, Shader.TileMode.CLAMP);
+    private final BitmapShader dusk = dusk();
     private final LinearGradient land = new LinearGradient(0, 0, 0, 1,
             0xff0d151c, 0xff05080c, Shader.TileMode.CLAMP);
     private final Matrix slope = new Matrix();
@@ -56,16 +57,27 @@ final class SkyArt {
     /** Fill the screen above or below the horizon, whose outline the projection gives. */
     void fill(Canvas canvas, Path area, boolean sky, float[] fall) {
         // The gradient runs along the direction in which the sky falls to the horizon.
-        slope.setScale(1, fall[3]);
+        slope.setScale(1, sky ? fall[3] / DUSK_STEPS : fall[3]);
         slope.postTranslate(0, sky ? -fall[3] : 0);
         slope.postRotate(fall[2]);
         slope.postTranslate(fall[0], fall[1]);
-        LinearGradient shade = sky ? dusk : land;
+        Shader shade = sky ? dusk : land;
         shade.setLocalMatrix(slope);
         paint.setShader(shade);
         paint.setAlpha(255);
         canvas.drawPath(area, paint);
         paint.setShader(null);
+    }
+
+    /** A painted strip, because a gradient of four colors on the graphics processor crashes the Android 15 emulator. */
+    private static BitmapShader dusk() {
+        Bitmap strip = Bitmap.createBitmap(1, DUSK_STEPS, Bitmap.Config.ARGB_8888);
+        Paint light = new Paint();
+        light.setShader(new LinearGradient(0, 0, 0, DUSK_STEPS,
+                new int[]{0xff030611, 0xff07102a, 0xff122448, 0xff27406a}, new float[]{0, 0.45f, 0.8f, 1},
+                Shader.TileMode.CLAMP));
+        new Canvas(strip).drawPaint(light);
+        return new BitmapShader(strip, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
     }
 
     void star(Canvas canvas, String id, float x, float y, double magnitude) {
