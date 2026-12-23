@@ -2,68 +2,51 @@ package io.github.atb00ker.stargazer;
 
 import org.junit.Test;
 import java.util.Collections;
+import java.util.List;
 import static java.lang.Math.*;
 import static org.junit.Assert.*;
 
 public class SkyTrackingTest {
     private static final double[] BASIS = {1,0,0, 0,1,0, 0,0,1};
 
-    @Test public void correctsInWorldSpaceAcrossPanAndReturnWithoutAccumulating() {
-        SkyTracking tracker = new SkyTracking();
-        double[] corrected = new double[9];
-        double[] bias = SkyTracking.correction(BASIS, 1000, 35, 0, 0);
-        for (long t = 400; t <= 4000; t += 20) {
-            if (t % 400 == 0) tracker.observe(t, bias);
-            boolean moved = tracker.apply(t, BASIS, corrected);
-            if (t < 1200) assertFalse(moved);
-            if (t == 1200) assertEquals(sin(toRadians(0.06)), corrected[2], 1e-10);
+    private static List<SkyAlignment.Sighting> seen(String body, long time, double sideways) {
+        double[] ray = {sin(sideways), 0, cos(sideways)};
+        return Collections.singletonList(new SkyAlignment.Sighting(body, time, false, BASIS, ray, new double[]{0, 0, 1}));
+    }
+
+    private static boolean feed(SkyTracking tracker, long from, int samples, String body, double sideways) {
+        boolean accepted = false;
+        for (int i = 0; i < samples; i++) {
+            long time = from + i * 400L;
+            accepted = !tracker.observe(time, seen(body, time, sideways)).isEmpty();
         }
-        assertTrue(tracker.locked(4000));
-        assertEquals(35, 1000 * corrected[2] / corrected[8], 0.1);
-        double[] turned = {0,0,-1, 0,1,0, 1,0,0};
-        double[] pan = new double[9];
-        tracker.apply(4020, turned, pan);
-        assertEquals(corrected[2], pan[8], 0.0001);
-        tracker.apply(4040, BASIS, corrected);
-        assertEquals(35, 1000 * corrected[2] / corrected[8], 0.1);
-        for (long t = 4100; t <= 25000; t += 100) tracker.apply(t, BASIS, corrected);
-        assertFalse(tracker.locked(25000));
-        assertTrue(abs(corrected[2]) < 0.0001);
+        return accepted;
+    }
+
+    @Test public void aLoneLightNeedsFiveFramesThatAgree() {
+        SkyTracking tracker = new SkyTracking();
+        assertFalse(feed(tracker, 400, 4, "Jupiter", 0.05));
+        assertTrue(feed(tracker, 2000, 1, "Jupiter", 0.05));
+        assertTrue(tracker.locked(2000));
+        assertEquals("Jupiter", tracker.lastBody());
+        assertFalse(tracker.locked(7100));
+        tracker.reset();
+        assertNull(tracker.lastBody());
+        assertFalse(tracker.locked(2000));
     }
 
     @Test public void rejectsOutliersStaleDuplicateAndInterruptedEvidence() {
         SkyTracking tracker = new SkyTracking();
-        double[] a = {0,0.02,0};
-        tracker.observe(400, a);
-        tracker.observe(800, a);
-        tracker.observe(800, a);
-        tracker.observe(500, a);
-        assertFalse(tracker.locked(800));
-        tracker.observe(1200, null);
-        tracker.observe(1600, a);
-        tracker.observe(2000, a);
-        tracker.observe(2400, new double[]{0,0.05,0});
-        tracker.observe(2800, a);
-        tracker.observe(3200, a);
-        tracker.observe(5500, a);
-        assertFalse(tracker.locked(5500));
-        for (int i = 6; i <= 8; i++) tracker.observe(i * 1000, new double[]{0,0,0.16});
-        assertFalse(tracker.locked(8000));
-        for (int i = 9; i <= 11; i++) tracker.observe(i * 1000, a);
-        assertTrue(tracker.locked(11000));
-        tracker.reset();
-        assertFalse(tracker.locked(11000));
-        assertFalse(tracker.apply(11001, BASIS, new double[9]));
-    }
-
-    @Test public void sensorLumaAndRotatedPreviewAgree() {
-        for (int rotation : new int[]{0,90,180,270}) {
-            SkyTracking.Frame frame = new SkyTracking.Frame(1,1,1,0,0,60,45,
-                    rotation,BASIS,Collections.emptyList());
-            double[] v = SkyTracking.correction(frame.axes, 900, 12, 8, 0.01);
-            double c = cos(toRadians(rotation)), s = sin(toRadians(rotation));
-            assertArrayEquals(SkyTracking.correction(BASIS, 900, 12*c-8*s, 12*s+8*c, 0.01), v, 1e-10);
-        }
+        assertFalse(feed(tracker, 400, 4, "Jupiter", 0.05));
+        assertTrue(tracker.observe(1600, seen("Jupiter", 1600, 0.05)).isEmpty());
+        assertFalse("A light that moved is another light", feed(tracker, 2000, 4, "Jupiter", 0.08));
+        assertFalse("Another name starts over", feed(tracker, 3600, 4, "Mars", 0.08));
+        assertFalse("A long pause starts over", feed(tracker, 9000, 4, "Mars", 0.08));
+        assertTrue("One frame without a star is forgiven",
+                tracker.observe(10600, Collections.emptyList()).isEmpty());
+        assertTrue(feed(tracker, 11000, 2, "Mars", 0.08));
+        for (int i = 0; i < 6; i++) tracker.observe(12000 + i * 400, Collections.emptyList());
+        assertFalse(feed(tracker, 14400, 4, "Mars", 0.08));
     }
 
     @Test public void unknownCameraClockRequiresRecentContinuousStillness() {
@@ -99,7 +82,7 @@ public class SkyTrackingTest {
         byte[] image = new byte[960 * 720];
         double c = cos(toRadians(2)), s = sin(toRadians(2));
         for (double[] star : coordinates) {
-            stars.add(new Catalog.Star(1,"",star[0],star[1],1,"","",""));
+            stars.add(new Catalog.Star(stars.size() + 1,"",star[0],star[1],1,"","",""));
             double hour = toRadians(star[0] - 99.9678);
             double x = sin(hour), y = tan(toRadians(star[1])), z = cos(hour);
             int px = (int) round(480 + 800 * (c*x + s*z) / (c*z - s*x));
@@ -109,15 +92,13 @@ public class SkyTrackingTest {
             for (int d : new int[]{-1,1,-960,960}) image[index+d] = 90;
         }
         SkyTracking.Frame frame = new SkyTracking.Frame(1,1,utc,0,0,
-                toDegrees(2*atan(0.6)),toDegrees(2*atan(0.45)),0,BASIS,stars);
-        double[] bias = frame.measure(image,960,720);
-        assertNotNull(bias);
-        SkyTracking tracker = new SkyTracking();
+                toDegrees(2*atan(0.6)),toDegrees(2*atan(0.45)),BASIS,BASIS,stars);
+        List<SkyAlignment.Sighting> sightings = frame.measure(image,960,720);
+        assertTrue(sightings.size() >= 4);
+        SkyAlignment alignment = new SkyAlignment();
+        alignment.add(sightings);
         double[] output = new double[9];
-        for (int t = 400; t <= 4800; t += 20) {
-            if (t % 400 == 0) tracker.observe(t,bias);
-            tracker.apply(t,BASIS,output);
-        }
+        alignment.target(1, BASIS, output);
         assertEquals(2, toDegrees(atan2(output[2],output[8])), 0.1);
         assertEquals(0, toDegrees(atan2(output[5],output[8])), 0.1);
     }

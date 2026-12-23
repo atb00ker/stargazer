@@ -452,7 +452,7 @@ def main(apk, gps_probe_apk=None, streaming=False, retry=False):
     check_sky_taps(button)
     find("Settings", tap=True, view_class=button)
     audit("Settings")
-    assert find("Automatic Sky Tracking").get("checked") == "false"
+    assert find("Automatic Sky Tracking").get("checked") == "true"
     find("Location", tap=True, view_class=button)
     find("Tokyo,")
     find("Enter Coordinates Manually", tap=True)
@@ -473,8 +473,8 @@ def main(apk, gps_probe_apk=None, streaming=False, retry=False):
     adb("shell", "am", "start", "-W", "-n", ACTIVITY)
     find("AR Off", tap=True, view_class=button)
     find("Settings", tap=True, view_class=button)
-    assert find("Automatic Sky Tracking", tap=True).get("checked") == "true"
-    assert find("Automatic Sky Tracking").get("checked") == "false"
+    assert find("Automatic Sky Tracking", tap=True).get("checked") == "false"
+    assert find("Automatic Sky Tracking").get("checked") == "true"
     find("Field guide", tap=True)
     find("Find a constellation or star", tap=True)
     adb("shell", "input", "text", "Big%sDipper")

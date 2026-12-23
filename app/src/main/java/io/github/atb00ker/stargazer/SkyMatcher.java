@@ -11,16 +11,23 @@ final class SkyMatcher {
     private static final int MAX_SPOTS = 40;
     private static final double MAX_SHIFT = toRadians(7);
     private static final double MAX_ROLL = toRadians(9);
+    private static final double MAX_LONE_SHIFT = toRadians(8);
+    private static final double LONE_MAGNITUDE = 1.6;
+    private static final int TILES = 8;
+    private static final int SATURATED = 245;
 
     static final class Match {
         final double dx, dy, roll;
         final boolean lunar;
+        /** What was found, as index in the given stars or -1 for the Moon, then image x and y. */
+        final double[][] seen;
 
-        Match(double dx, double dy, double roll, boolean lunar) {
+        Match(double dx, double dy, double roll, boolean lunar, double[]... seen) {
             this.dx = dx;
             this.dy = dy;
             this.roll = roll;
             this.lunar = lunar;
+            this.seen = seen;
         }
     }
 
@@ -30,19 +37,27 @@ final class SkyMatcher {
         if (y == null || width < 16 || height < 16 || (long) width * height > y.length
                 || !Double.isFinite(focal) || focal <= 0) return null;
         SkyMatcher frame = new SkyMatcher(y, width, height, focal);
-        StarFit starFit = stars != null && stars.length >= 3 ? frame.matchStars(stars) : null;
+        List<Spot> spots = stars == null || stars.length == 0 ? new ArrayList<>() : frame.compactSpots();
+        StarFit starFit = stars != null && stars.length >= 3 ? frame.matchStars(stars, spots) : null;
         if (moon != null && moon.length >= 3 && phase >= 0.12 && phase <= 1
                 && moon[2] >= 5 && moon[2] <= min(width, height) / 5.0
                 && Double.isFinite(moon[0]) && Double.isFinite(moon[1])) {
             Match lunar = frame.matchMoon(moon, phase, starFit);
             if (lunar != null) return lunar;
         }
-        return starFit == null ? null : frame.correction(starFit.rotation, false);
+        if (starFit != null) return frame.correction(starFit, false);
+        if (frame.ambiguous) return null;
+        if (moon != null && phase >= 0.12) {
+            Match glare = frame.matchGlare(moon);
+            if (glare != null) return glare;
+        }
+        return stars == null ? null : frame.matchBright(stars, spots);
     }
 
     private final byte[] luma;
     private final int width, height;
     private final double focal, middleX, middleY;
+    private boolean ambiguous;
 
     private SkyMatcher(byte[] luma, int width, int height, double focal) {
         this.luma = luma;
@@ -78,31 +93,61 @@ final class SkyMatcher {
     private static final class Spot {
         final double x, y;
         final double[] ray;
+        /** Position in the given stars, or the light collected from an observed spot. */
+        final int index;
+        final double light;
+        final boolean clear;
 
-        Spot(double x, double y, double[] ray) {
+        Spot(double x, double y, double[] ray, int index, double light, boolean clear) {
             this.x = x;
             this.y = y;
             this.ray = ray;
+            this.index = index;
+            this.light = light;
+            this.clear = clear;
         }
     }
 
     private List<Spot> compactSpots() {
         List<Spot> spots = new ArrayList<>();
+        double[] grain = grain();
         for (int y = 4; y < height - 4; y++) {
             for (int x = 4; x < width - 4; x++) {
                 int peak = pixel(x, y);
                 if (peak < 20 || peak <= pixel(x - 1, y) || peak < pixel(x + 1, y)
                         || peak <= pixel(x, y - 1) || peak < pixel(x, y + 1)) continue;
-                Spot spot = compactSpot(x, y, peak);
-                if (spot == null) continue;
-                spots.add(spot);
-                if (spots.size() > MAX_SPOTS) return spots;
+                Spot spot = compactSpot(x, y, peak, grain[y * TILES / height * TILES + x * TILES / width]);
+                if (spot != null) spots.add(spot);
             }
         }
+        spots.sort((first, second) -> Double.compare(second.light, first.light));
+        // In a busy picture only unmistakable stars count. If those are many too, it is not the sky.
+        if (spots.size() > MAX_SPOTS) spots.removeIf(spot -> !spot.clear);
+        if (spots.size() > MAX_SPOTS) spots.clear();
         return spots;
     }
 
-    private Spot compactSpot(int x, int y, int peak) {
+    /** Sensor noise in each part of the picture. A dark phone picture is far from smooth. */
+    private double[] grain() {
+        double[] result = new double[TILES * TILES];
+        int[] differences = new int[256];
+        for (int tile = 0; tile < result.length; tile++) {
+            java.util.Arrays.fill(differences, 0);
+            int top = tile / TILES * height / TILES, left = tile % TILES * width / TILES, count = 0;
+            for (int y = top; y < (tile / TILES + 1) * height / TILES; y += 3) {
+                for (int x = left; x < (tile % TILES + 1) * width / TILES - 6; x += 3) {
+                    differences[abs(pixel(x, y) - pixel(x + 6, y))]++;
+                    count++;
+                }
+            }
+            int middle = 0;
+            for (int seen = differences[0]; seen <= count / 2 && middle < 255; seen += differences[middle]) middle++;
+            result[tile] = middle * 1.05;  // The median difference of two samples is 0.95 standard deviations.
+        }
+        return result;
+    }
+
+    private Spot compactSpot(int x, int y, int peak, double grain) {
         double sum = 0, squares = 0;
         int brightestEdge = 0;
         for (int offset = -3; offset <= 3; offset++) {
@@ -116,7 +161,7 @@ final class SkyMatcher {
         }
         double background = sum / 28;
         double contrast = peak - background;
-        if (contrast < max(11, 4 * sqrt(max(0, squares / 28 - background * background)))
+        if (contrast < max(11, max(6.5 * grain, 4 * sqrt(max(0, squares / 28 - background * background))))
                 || brightestEdge > background + 0.4 * contrast) return null;
         double total = 0, weightedX = 0, weightedY = 0, xx = 0, yy = 0, xy = 0;
         int footprint = 0;
@@ -143,15 +188,28 @@ final class SkyMatcher {
         // Both axes need a footprint. Linear reflections and one-pixel defects fail here.
         if (hypot(xx - yy, 2 * xy) > 0.74 * (xx + yy)) return null;
         double centerX = x + offsetX, centerY = y + offsetY;
-        return new Spot(centerX, centerY, ray(centerX, centerY));
+        return new Spot(centerX, centerY, ray(centerX, centerY), -1, total, contrast > max(24, 8 * grain)
+                && spreads(x, y, background + 0.2 * contrast));
+    }
+
+    /** A lens spreads a star over its neighbors. Broken pixels and grain stand alone. */
+    private boolean spreads(int x, int y, double level) {
+        int lit = 0;
+        if (pixel(x - 1, y) > level) lit++;
+        if (pixel(x + 1, y) > level) lit++;
+        if (pixel(x, y - 1) > level) lit++;
+        if (pixel(x, y + 1) > level) lit++;
+        return lit >= 3;
     }
 
     private static final class StarFit {
         final double[] rotation;
         final int count;
         final double error;
+        final double[][] seen;
 
-        StarFit(double[] rotation, int count, double error) {
+        StarFit(double[] rotation, int count, double error, double[][] seen) {
+            this.seen = seen;
             this.rotation = rotation;
             this.count = count;
             this.error = error;
@@ -162,18 +220,17 @@ final class SkyMatcher {
         }
     }
 
-    private StarFit matchStars(double[][] stars) {
+    private StarFit matchStars(double[][] stars, List<Spot> observed) {
         List<Spot> predicted = new ArrayList<>();
-        for (double[] star : stars) {
+        for (int index = 0; index < stars.length && predicted.size() < MAX_STARS; index++) {
+            double[] star = stars[index];
             if (star != null && star.length >= 3 && star[0] >= 0 && star[0] < width
                     && star[1] >= 0 && star[1] < height) {
-                predicted.add(new Spot(star[0], star[1], ray(star[0], star[1])));
-                if (predicted.size() == MAX_STARS) break;
+                predicted.add(new Spot(star[0], star[1], ray(star[0], star[1]), index, 0, false));
             }
         }
         if (predicted.size() < 3) return null;
-        List<Spot> observed = compactSpots();
-        if (observed.size() < 3 || observed.size() > MAX_SPOTS) return null;
+        if (observed.size() < 3 ) return null;
         double tolerance = max(2.4, min(5, focal * 0.0035));
         double angularTolerance = tolerance / focal;
         double maximumCosine = cos(MAX_SHIFT + MAX_ROLL * 0.68);
@@ -218,7 +275,10 @@ final class SkyMatcher {
         if (fits.isEmpty()) return null;
         fits.sort((first, second) -> first.betterThan(second) ? -1 : second.betterThan(first) ? 1 : 0);
         StarFit best = fits.get(0);
-        if (fits.size() > 1 && fits.get(1).count == best.count) return null;
+        if (fits.size() > 1 && fits.get(1).count == best.count) {
+            ambiguous = true;
+            return null;
+        }
         return best;
     }
 
@@ -244,6 +304,7 @@ final class SkyMatcher {
         long used = 0;
         int count = 0;
         double error = 0;
+        double[][] seen = new double[predicted.size()][];
         for (int index = 0; index < predicted.size(); index++) {
             double[] star = predicted.get(index).ray;
             double depth = project(rotation, 6, star);
@@ -263,6 +324,7 @@ final class SkyMatcher {
             }
             if (nearest >= 0) {
                 used |= 1L << nearest;
+                seen[count] = new double[]{predicted.get(index).index, observed.get(nearest).x, observed.get(nearest).y};
                 matched[count++] = index;
                 error += best;
             }
@@ -272,7 +334,7 @@ final class SkyMatcher {
         int required = observed.size() > 9 ? 4 : 3;
         if (count == 3 && error > 3 * square(tolerance * 0.35)) return null;
         return count >= required && spansTriangle(predicted, matched, count, focal * 0.03)
-                ? new StarFit(rotation, count, error) : null;
+                ? new StarFit(rotation, count, error, java.util.Arrays.copyOf(seen, count)) : null;
     }
 
     private static boolean spansTriangle(List<Spot> predicted, int[] matched, int count, double baseline) {
@@ -323,8 +385,155 @@ final class SkyMatcher {
                 rotation[0] * rotation[8] - rotation[2] * rotation[6]);
     }
 
-    private Match correction(double[] rotation, boolean lunar) {
-        return new Match(focal * rotation[2] / rotation[8], focal * rotation[5] / rotation[8], roll(rotation), lunar);
+    private Match correction(StarFit fit, boolean lunar) {
+        double[] rotation = fit.rotation;
+        return new Match(focal * rotation[2] / rotation[8], focal * rotation[5] / rotation[8], roll(rotation), lunar,
+                fit.seen);
+    }
+
+    /** One hypothesis: this bright object is that spot of light. */
+    private static final class Guess {
+        final double score, dx, dy;
+        final List<double[]> seen = new ArrayList<>();
+
+        Guess(double score, double dx, double dy) {
+            this.score = score;
+            this.dx = dx;
+            this.dy = dy;
+        }
+    }
+
+    /**
+     * A phone often records only the one or two brightest objects, so no pattern is available. Weigh every
+     * nearby pairing of a very bright object and a spot in open sky. A pairing loses when it leaves a
+     * brighter object without a light or a brighter light without an object, or when it needs a large
+     * shift. Two pairings of similar weight mean that the picture proves nothing.
+     */
+    private Match matchBright(double[][] stars, List<Spot> observed) {
+        List<Spot> lights = new ArrayList<>();
+        for (Spot spot : observed) if (spot.clear && openSky(spot)) lights.add(spot);
+        if (lights.isEmpty()) return null;
+        double faintest = 0.3 * lights.get(0).light;
+        lights.removeIf(spot -> spot.light < faintest);
+        if (lights.size() > 12) return null;
+        double reach = focal * tan(MAX_LONE_SHIFT);
+        double tolerance = focal * tan(toRadians(1.2));
+        Guess best = null, second = null;
+        for (int index = 0; index < stars.length && stars[index][2] <= LONE_MAGNITUDE; index++) {
+            for (int light = 0; light < min(3, lights.size()); light++) {
+                Guess guess = weigh(stars, index, lights, light, reach, tolerance);
+                if (guess == null) continue;
+                if (best == null || guess.score > best.score) {
+                    if (best != null && hypot(best.dx - guess.dx, best.dy - guess.dy) > tolerance) second = best;
+                    best = guess;
+                } else if (hypot(best.dx - guess.dx, best.dy - guess.dy) > tolerance
+                        && (second == null || guess.score > second.score)) {
+                    second = guess;
+                }
+            }
+        }
+        if (best == null || best.score < -2.2 || second != null && best.score - second.score < 1.5) return null;
+        return new Match(best.dx, best.dy, 0, false, best.seen.toArray(new double[0][]));
+    }
+
+    private Guess weigh(double[][] stars, int index, List<Spot> lights, int light, double reach, double tolerance) {
+        Spot spot = lights.get(light);
+        double dx = spot.x - stars[index][0], dy = spot.y - stars[index][1];
+        double distance = hypot(dx, dy);
+        if (distance > reach) return null;
+        double score = -0.3 * stars[index][2] - 2 * square(distance / reach);
+        List<double[]> seen = new ArrayList<>();
+        seen.add(new double[]{index, spot.x, spot.y});
+        boolean[] explained = new boolean[lights.size()];
+        explained[light] = true;
+        for (int other = 0; other < stars.length && stars[other][2] <= LONE_MAGNITUDE + 0.6; other++) {
+            if (other == index) continue;
+            double x = stars[other][0] + dx, y = stars[other][1] + dy;
+            if (x < 8 || y < 8 || x > width - 8 || y > height - 8) continue;
+            int nearest = -1;
+            double separation = tolerance;
+            for (int candidate = 0; candidate < lights.size(); candidate++) {
+                Spot place = lights.get(candidate);
+                if (explained[candidate] || hypot(place.x - x, place.y - y) >= separation) continue;
+                separation = hypot(place.x - x, place.y - y);
+                nearest = candidate;
+            }
+            if (nearest >= 0) {
+                explained[nearest] = true;
+                seen.add(new double[]{other, lights.get(nearest).x, lights.get(nearest).y});
+                score += 3;
+            } else if (stars[other][2] < stars[index][2] - 0.7) {
+                score -= 2.5;
+            }
+        }
+        for (int candidate = 0; candidate < light; candidate++) {
+            if (!explained[candidate]) score -= min(4, 1 + 1.5 * log(lights.get(candidate).light / spot.light));
+        }
+        // A second lamp of about the same strength makes the first one doubtful.
+        if (light + 1 < lights.size() && !explained[light + 1]
+                && lights.get(light + 1).light > 0.6 * spot.light) score -= 1;
+        Guess guess = new Guess(score, dx, dy);
+        guess.seen.addAll(seen);
+        return guess;
+    }
+
+    // Roofs, trees and windows change the brightness around a lamp. Open sky is even in every direction.
+    private boolean openSky(Spot spot) {
+        double darkest = 255, brightest = 0;
+        for (int direction = 0; direction < 8; direction++) {
+            double angle = direction * PI / 4;
+            int centerX = (int) round(spot.x + 13 * cos(angle)), centerY = (int) round(spot.y + 13 * sin(angle));
+            if (centerX < 4 || centerY < 4 || centerX >= width - 4 || centerY >= height - 4) return false;
+            double sum = 0;
+            for (int row = -4; row <= 4; row++) {
+                for (int column = -4; column <= 4; column++) sum += pixel(centerX + column, centerY + row);
+            }
+            darkest = min(darkest, sum / 81);
+            brightest = max(brightest, sum / 81);
+        }
+        return brightest < 95 && brightest - darkest < 12;
+    }
+
+    /** The Moon usually burns out into a white blot with a halo. Accept a single round one near the prediction. */
+    private Match matchGlare(double[] moon) {
+        if (moon.length < 3 || !(moon[2] >= 3)) return null;
+        double reach = focal * tan(MAX_LONE_SHIFT);
+        MoonRegion region = new MoonRegion(moon[0], moon[1], reach);
+        double area = 0, x = 0, y = 0;
+        int blots = 0;
+        for (int index = 0; index < region.labels.length; index++) {
+            if (region.labels[index] != 0 || region.value(index) < SATURATED) continue;
+            double[] blot = region.blot(index);
+            if (blot[2] < 0.12 * moon[2] * moon[2]) continue;
+            if (blot[3] == 0 || ++blots > 1) return null;
+            area = blot[2];
+            x = blot[0];
+            y = blot[1];
+        }
+        double radius = sqrt(area / PI);
+        if (blots == 0 || area < 0.35 * moon[2] * moon[2] || radius > 4 * moon[2]
+                || hypot(x - moon[0], y - moon[1]) > reach || !fadesAway(x, y, radius)) return null;
+        return new Match(x - moon[0], y - moon[1], 0, true, new double[]{-1, x, y});
+    }
+
+    // A halo gets darker step by step on every side. A lit window or a lamp shade ends at a sharp edge.
+    private boolean fadesAway(double x, double y, double radius) {
+        double near = 0, far = 0;
+        int count = 0;
+        for (int direction = 0; direction < 16; direction++) {
+            double angle = direction * PI / 8;
+            int nearX = (int) round(x + (radius * 1.5 + 2) * cos(angle));
+            int nearY = (int) round(y + (radius * 1.5 + 2) * sin(angle));
+            int farX = (int) round(x + (radius * 4 + 12) * cos(angle));
+            int farY = (int) round(y + (radius * 4 + 12) * sin(angle));
+            if (min(min(nearX, nearY), min(farX, farY)) < 0 || max(nearX, farX) >= width
+                    || max(nearY, farY) >= height) continue;
+            if (pixel(farX, farY) > 215) return false;
+            near += pixel(nearX, nearY);
+            far += pixel(farX, farY);
+            count++;
+        }
+        return count >= 6 && near - far > 25 * count;
     }
 
     private static double square(double value) {
@@ -360,14 +569,15 @@ final class SkyMatcher {
             best = candidate;
         }
         if (best == null) return null;
-        if (stars != null) return correction(stars.rotation, true);
+        if (stars != null) return correction(stars, true);
 
         // Invert the small-rotation pinhole Jacobian at the Moon to report the shift at center.
         double right = (moon[0] - middleX) / focal;
         double down = (moon[1] - middleY) / focal;
         double x = best.x - moon[0], y = best.y - moon[1];
         double projection = (right * x + down * y) / (1 + right * right + down * down);
-        return new Match(x - right * projection, y - down * projection, 0, true);
+        return new Match(x - right * projection, y - down * projection, 0, true,
+                new double[]{-1, best.x, best.y});
     }
 
     private static final class MoonFit {
@@ -396,6 +606,34 @@ final class SkyMatcher {
 
         int value(int index) {
             return pixel(left + index % columns, top + index / columns);
+        }
+
+        /** Center and area of one connected white area, then 1 if it is round and lies inside the region. */
+        double[] blot(int start) {
+            labels[start] = 1;
+            queue[0] = start;
+            int tail = 1, west = columns, east = 0, north = rows, south = 0;
+            double sumX = 0, sumY = 0;
+            for (int head = 0; head < tail; head++) {
+                int index = queue[head], x = index % columns, y = index / columns;
+                sumX += x;
+                sumY += y;
+                west = min(west, x);
+                east = max(east, x);
+                north = min(north, y);
+                south = max(south, y);
+                for (int step : new int[]{-1, 1, -columns, columns}) {
+                    int next = index + step;
+                    if (next < 0 || next >= labels.length || abs(next % columns - x) > 1
+                            || labels[next] != 0 || value(next) < SATURATED) continue;
+                    labels[next] = 1;
+                    queue[tail++] = next;
+                }
+            }
+            double wide = east - west + 1, high = south - north + 1;
+            boolean round = max(wide, high) < 1.6 * min(wide, high) && tail > 0.55 * wide * high
+                    && west > 0 && north > 0 && east < columns - 1 && south < rows - 1;
+            return new double[]{left + sumX / tail, top + sumY / tail, tail, round ? 1 : 0};
         }
 
         int median() {

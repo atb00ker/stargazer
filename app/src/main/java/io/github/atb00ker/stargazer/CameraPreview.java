@@ -21,6 +21,7 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.util.Range;
 import android.util.Size;
 import android.util.SizeF;
 import android.view.Surface;
@@ -68,6 +69,8 @@ final class CameraPreview implements TextureView.SurfaceTextureListener {
     private PreviewLens lens;
     private boolean realtime;
     private boolean hasVideoStabilization;
+    private boolean focusesAtInfinity;
+    private Range<Integer> frameRate;
 
     CameraPreview(Context context, TextureView view, Listener listener) {
         this.view = view;
@@ -170,6 +173,14 @@ final class CameraPreview implements TextureView.SurfaceTextureListener {
                 realtime = source != null && source == CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME;
                 int[] stabilization = info.get(CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES);
                 hasVideoStabilization = stabilization != null && stabilization.length > 1;
+                Integer calibration = info.get(CameraCharacteristics.LENS_INFO_FOCUS_DISTANCE_CALIBRATION);
+                int[] focusModes = info.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES);
+                Float nearest = info.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE);
+                focusesAtInfinity = nearest != null && nearest > 0 && calibration != null
+                        && calibration != CameraCharacteristics.LENS_INFO_FOCUS_DISTANCE_CALIBRATION_UNCALIBRATED
+                        && focusModes != null && Arrays.stream(focusModes)
+                                .anyMatch(mode -> mode == CameraCharacteristics.CONTROL_AF_MODE_OFF);
+                frameRate = selectFrameRate(info.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES));
                 lens = estimateLens(info);
                 int attempt = ++generation;
                 opening = true;
@@ -208,6 +219,17 @@ final class CameraPreview implements TextureView.SurfaceTextureListener {
             long area = (long) size.getWidth() * size.getHeight();
             long bestArea = (long) best.getWidth() * best.getHeight();
             if (Math.abs(area - target) < Math.abs(bestArea - target)) best = size;
+        }
+        return best;
+    }
+
+    /** Allow the longest exposure in the dark without slowing the preview in better light. */
+    private static Range<Integer> selectFrameRate(Range<Integer>[] ranges) {
+        Range<Integer> best = null;
+        if (ranges == null) return null;
+        for (Range<Integer> range : ranges) {
+            if (range.getUpper() < 24 || range.getUpper() > 30) continue;
+            if (best == null || range.getLower() < best.getLower()) best = range;
         }
         return best;
     }
@@ -276,6 +298,12 @@ final class CameraPreview implements TextureView.SurfaceTextureListener {
                 request.set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
                         CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF);
             }
+            // Autofocus hunts in the dark and blurs the stars that alignment depends on.
+            if (focusesAtInfinity) {
+                request.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF);
+                request.set(CaptureRequest.LENS_FOCUS_DISTANCE, 0f);
+            }
+            if (frameRate != null) request.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, frameRate);
             previewOnly = request.build();
             Surface analysisSurface = enableAnalysis ? analysis.reader.getSurface() : null;
             if (analysisSurface != null) {
