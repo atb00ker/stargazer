@@ -15,7 +15,7 @@ final class SkyDial extends View {
     private final Path pointer = new Path();
     private final float density = getResources().getDisplayMetrics().density;
     private final float letters = 14 * getResources().getDisplayMetrics().scaledDensity;
-    private double heading, altitude;
+    private double heading, altitude, spokenHeading, spokenAltitude;
     private boolean known;
     private String readout = "";
 
@@ -33,12 +33,15 @@ final class SkyDial extends View {
         if (known && Math.abs(turned - heading) < 0.1 && Math.abs(raised - altitude) < 0.1) return;
         heading = turned;
         altitude = raised;
-        known = true;
-        String text = describe(turned, raised);
-        if (!text.equals(readout)) {
-            readout = text;
-            setContentDescription("Pointing " + text);
+        readout = describe(turned, raised);
+        // Screen readers hear about real movement, not about every degree of sensor noise.
+        if (!known || Math.abs(Math.IEEEremainder(turned - spokenHeading, 360)) > 5
+                || Math.abs(raised - spokenAltitude) > 5) {
+            spokenHeading = turned;
+            spokenAltitude = raised;
+            setContentDescription("Pointing " + readout);
         }
+        known = true;
         invalidate();
     }
 
