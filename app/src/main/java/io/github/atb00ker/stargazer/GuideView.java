@@ -498,12 +498,14 @@ final class GuideView extends LinearLayout {
                 }
             } else if (!lines[0].startsWith("Both source datasets")) {
                 String label = lines[0].equals("Stars and profiles") ? "Stars and Profiles" :
-                        lines[0].equals("Observing notes") ? "Observing Notes" : lines[0];
+                        lines[0].equals("Observing notes") ? "Observing Notes" :
+                        lines[0].equals("Constellation figures") ? "Constellation Figures" : lines[0];
                 paragraph(article, label, 20);
                 for (int index = 1; index < lines.length; index++) {
                     if (lines[index].startsWith("https://")) {
-                        external(article, lines[index].contains("astronexus") ?
-                                "HYG Star Database" : "Stellarium Modern Sky Culture", lines[index]);
+                        external(article, lines[index].contains("astronexus") ? "HYG Star Database"
+                                : lines[index].contains("nasa.gov") ? "Planet Positions"
+                                : "Stellarium Modern Sky Culture", lines[index]);
                     } else paragraph(article, lines[index], 16);
                 }
             }

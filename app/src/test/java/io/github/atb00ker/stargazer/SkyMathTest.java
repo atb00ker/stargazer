@@ -171,4 +171,27 @@ public class SkyMathTest {
             assertEquals(235, point.x, 0.01);
         }
     }
+
+    @Test public void splitsTheScreenAtTheHorizon() {
+        SkyMath.Projection projection = new SkyMath.Projection();
+        projection.configure(1000, 1000, 90, 90, 0);
+        double tilt = Math.toRadians(20);
+        // Facing north and looking 20 degrees up. Rows are right, down and forward in east, north and up.
+        double[] axes = {1, 0, 0, 0, Math.sin(tilt), -Math.cos(tilt), 0, Math.cos(tilt), Math.sin(tilt)};
+        float horizon = (float) (500 + 500 * Math.tan(tilt));
+        float[] outline = new float[16];
+        assertEquals(8, projection.side(axes, true, outline));
+        float lowest = 0;
+        for (int index = 1; index < 8; index += 2) lowest = Math.max(lowest, outline[index]);
+        assertEquals(horizon, lowest, 0.01);
+        assertEquals(8, projection.side(axes, false, outline));
+        float[] fall = new float[3];
+        projection.fall(axes, fall);
+        assertEquals(500, fall[0], 0.01);
+        assertEquals(horizon, fall[1], 0.01);
+        assertEquals(0, fall[2], 0.01);
+        double[] zenith = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+        assertEquals(8, projection.side(zenith, true, outline));
+        assertEquals(0, projection.side(zenith, false, outline));
+    }
 }

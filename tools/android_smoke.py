@@ -83,7 +83,7 @@ def back():
 
 
 def check_camera_controls(button):
-    labels = ("AR On", "Align the Sky", "Settings", "Hide Camera Controls")
+    labels = ("AR On", "Switch to Drawn Sky", "Align the Sky", "Settings", "Hide Camera Controls")
     positions = [bounds(find(label, view_class=button)) for label in labels]
     assert all(rect[1::2] == positions[0][1::2] for rect in positions), "Camera controls are not in one row"
     assert all(left[2] < right[0] for left, right in zip(positions, positions[1:])), "Camera buttons touch"
@@ -147,6 +147,29 @@ def toggle_ar(button, times):
         find("AR On", tap=True, view_class=button)
     find("AR Off", view_class=button)
     assert camera_events("CONNECT") == before, "Switching AR reopened the camera"
+
+
+def check_drawn_sky(button):
+    """The drawn sky needs no camera, follows the phone and survives a restart."""
+    find("Switch to Drawn Sky", tap=True, view_class=button)
+    find("Switch to Camera", view_class=button)
+    adb("emu", "sensor", "set", "acceleration", "0:8.5:-4.9")
+    for name, field in (("north", "0:-5:-50"), ("east", "-30:-20:-43"), ("south", "0:-45:-20"), ("west", "30:-20:-43")):
+        adb("emu", "sensor", "set", "magnetic-field", field)
+        find("Pointing ")
+        time.sleep(4)
+        print("Drawn sky:", find("Pointing ").get("content-desc"))
+        picture("drawn-" + name)
+    assert camera_events("DISCONNECT") == camera_events("CONNECT"), "The drawn sky kept the camera open"
+    audit("Drawn sky")
+    find("Settings", tap=True, view_class=button)
+    assert find("Constellation Figures").get("checked") == "true"
+    back()
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "am", "start", "-W", "-n", ACTIVITY)
+    find("Switch to Camera", tap=True, view_class=button)
+    find("AR Off", view_class=button)
+    print("Drawn sky passed switching, turning and restart.")
 
 
 def check_camera_lifecycle(button):
@@ -482,6 +505,7 @@ def main(apk, gps_probe_apk=None, streaming=False, retry=False):
     check_night_mode(button)
     check_camera_lifecycle(button)
     check_sky_taps(button)
+    check_drawn_sky(button)
     find("Settings", tap=True, view_class=button)
     audit("Settings")
     assert find("Automatic Sky Tracking").get("checked") == "true"
