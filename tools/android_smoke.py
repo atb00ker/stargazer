@@ -120,11 +120,12 @@ def audit(screen):
         assert label, f"Unlabelled control on {screen}: {ET.tostring(node)[:300]}"
         left, top, right, bottom = bounds(node)
         assert right - left >= minimum, f"Narrow control on {screen}: {label}"
-        clipped = False
+        # Android 8 leaves the hidden navigation bar out of the screen that it reports.
+        clipped = bottom == bounds(tree.find("node"))[3]
         parent = parents.get(node)
         while parent is not None and parent.get("bounds"):
             if parent.get("scrollable") == "true":
-                clipped = top <= bounds(parent)[1] or bottom >= bounds(parent)[3]
+                clipped = clipped or top <= bounds(parent)[1] or bottom >= bounds(parent)[3]
             parent = parents.get(parent)
         assert clipped or bottom - top >= minimum, f"Short control on {screen}: {label}"
         checked += 1
