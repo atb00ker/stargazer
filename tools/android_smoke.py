@@ -23,7 +23,13 @@ def adb(*arguments):
 
 
 def window():
-    if DUMP not in adb("shell", "uiautomator", "dump", DUMP):
+    try:
+        if DUMP not in adb("shell", "uiautomator", "dump", DUMP):
+            return None
+    except subprocess.CalledProcessError as error:
+        if error.returncode != 137:
+            raise
+        print("Android killed the screen reader. Reading the screen again.")
         return None
     return ET.fromstring(adb("exec-out", "cat", DUMP))
 
@@ -175,7 +181,10 @@ def check_tour(button):
     heading, altitude, turn, climb, last = 180, 40, 40, 20, ""
     for _ in range(25):
         time.sleep(3)
-        guidance = next((text for text in texts()
+        shown = texts()
+        if not shown:
+            continue
+        guidance = next((text for text in shown
                          if re.fullmatch(r"(Turn|Look|Almost|Hold|Finding)[^.]{0,30}[.…]", text)), None)
         if guidance is None:
             break
@@ -209,6 +218,8 @@ def check_drawn_sky(button):
         time.sleep(4)
         print("Drawn sky:", find("Pointing ").get("content-desc"))
         picture("drawn-" + name)
+    memory = re.search(r"TOTAL(?: PSS:)? +(\d+)", adb("shell", "dumpsys", "meminfo", PACKAGE))
+    print("Drawn sky memory:", f"{int(memory[1]) / 1024:.0f} MiB" if memory else "not reported")
     assert camera_events("DISCONNECT") == camera_events("CONNECT"), "The drawn sky kept the camera open"
     audit("Drawn sky")
     check_tour(button)
