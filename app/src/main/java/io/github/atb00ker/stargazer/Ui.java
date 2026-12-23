@@ -119,6 +119,7 @@ final class Ui {
         int width = activity.getWindow().getDecorView().getWidth();
         window.setLayout(Math.min(activity.dp(440), width - activity.dp(32)), -2);
         dialog.setCanceledOnTouchOutside(true);
+        activity.dress(window);
         return dialog;
     }
 

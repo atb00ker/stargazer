@@ -8,6 +8,9 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.location.Location;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
+import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -19,10 +22,14 @@ import android.provider.Settings;
 import android.view.Gravity;
 import android.view.TextureView;
 import android.view.View;
+import android.view.Window;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.TextClock;
 import android.widget.TextView;
 import android.widget.Toast;
 import android.widget.ScrollView;
@@ -41,7 +48,19 @@ public final class MainActivity extends Activity {
     static final int MUTED = 0xffb1c2da;
 
     private final Handler main = new Handler(Looper.getMainLooper());
+    /** Brightness as dim red, which spares eyes that are used to the dark. */
+    private static final ColorMatrix NIGHT = new ColorMatrix(new float[]{
+            0.25f, 0.5f, 0.1f, 0, 0,
+            0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0,
+            0, 0, 0, 1, 0});
     private FrameLayout root;
+    /** Setup and the guide keep clear of the system bars. The camera fills the screen. */
+    private FrameLayout pages;
+    private FrameLayout overlay;
+    private SkyDial dial;
+    private Button nightAction;
+    private boolean night;
     private FrameLayout cameraScreen;
     private SetupView setup;
     private SkyView sky;
@@ -87,16 +106,26 @@ public final class MainActivity extends Activity {
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             if (android.os.Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-                view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                pages.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                overlay.setPadding(bars.left, bars.top, bars.right, bars.bottom);
             } else {
-                applyLegacyInsets(view, insets);
+                applyLegacyInsets(pages, insets);
+                applyLegacyInsets(overlay, insets);
             }
             return insets;
         });
         cameraScreen = new FrameLayout(this);
         cameraScreen.setVisibility(View.GONE);
         root.addView(cameraScreen, fill());
+        pages = new FrameLayout(this);
+        root.addView(pages, fill());
+        overlay = new FrameLayout(this);
         setContentView(root);
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams attributes = getWindow().getAttributes();
+            attributes.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(attributes);
+        }
 
         TextureView preview = new TextureView(this);
         cameraScreen.addView(preview, fill());
@@ -115,6 +144,7 @@ public final class MainActivity extends Activity {
         revealControls.setOnClickListener(view -> setControlsHidden(false));
         revealControls.setVisibility(View.GONE);
         cameraScreen.addView(revealControls, fill());
+        cameraScreen.addView(overlay, fill());
         camera = new CameraPreview(this, preview, new CameraPreview.Listener() {
             @Override public void lens(double horizontal, double vertical, int rotation) {
                 sky.setCameraFov(horizontal, vertical);
@@ -141,15 +171,41 @@ public final class MainActivity extends Activity {
             }
         });
 
+        LinearLayout heading = new LinearLayout(this);
+        heading.setOrientation(LinearLayout.VERTICAL);
+        heading.setPadding(dp(12), dp(8), dp(12), 0);
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackground(panel(0x990b1220, 18));
+        bar.setPadding(dp(14), dp(4), dp(4), dp(4));
+        TextClock clock = new TextClock(this);
+        clock.setTextColor(PAPER);
+        clock.setTextSize(17);
+        clock.setTypeface(Typeface.DEFAULT_BOLD);
+        bar.addView(clock);
+        dial = new SkyDial(this);
+        sky.setDial(dial);
+        LinearLayout.LayoutParams dialParams = new LinearLayout.LayoutParams(0, -2, 1);
+        dialParams.setMarginStart(dp(10));
+        dialParams.setMarginEnd(dp(10));
+        bar.addView(dial, dialParams);
+        nightAction = Ui.iconButton(this, "moon", "Turn On Night Mode", () -> {
+            setNight(!night);
+            getPreferences(MODE_PRIVATE).edit().putBoolean("nightMode", night).apply();
+        });
+        bar.addView(nightAction, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        heading.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+        overlay.addView(heading, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+
         skyStatus = text("", 14);
         Ui.leading(skyStatus, "compass");
         skyStatus.setBackground(panel(0xeb162338, 14));
         skyStatus.setPadding(dp(12), dp(9), dp(12), dp(9));
         skyStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         skyStatus.setVisibility(View.GONE);
-        FrameLayout.LayoutParams statusParams = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        statusParams.setMargins(dp(16), dp(12), dp(16), 0);
-        cameraScreen.addView(skyStatus, statusParams);
+        LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(-1, -2);
+        statusParams.topMargin = dp(8);
+        heading.addView(skyStatus, statusParams);
 
         cameraNotice = new LinearLayout(this);
         cameraNotice.setOrientation(LinearLayout.VERTICAL);
@@ -168,7 +224,7 @@ public final class MainActivity extends Activity {
         cameraAction.setVisibility(View.GONE);
         FrameLayout.LayoutParams cameraMessage = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER);
         cameraMessage.setMargins(dp(24), 0, dp(24), 0);
-        cameraScreen.addView(cameraNotice, cameraMessage);
+        overlay.addView(cameraNotice, cameraMessage);
 
         cameraControls = new LinearLayout(this);
         cameraControls.setOrientation(LinearLayout.VERTICAL);
@@ -211,7 +267,7 @@ public final class MainActivity extends Activity {
         hideParams.setMarginStart(dp(8));
         controls.addView(hideControls, hideParams);
         cameraControls.addView(controls, new LinearLayout.LayoutParams(-1, -2));
-        cameraScreen.addView(cameraControls, new FrameLayout.LayoutParams(-1, -2,
+        overlay.addView(cameraControls, new FrameLayout.LayoutParams(-1, -2,
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
         cameraScreen.addOnLayoutChangeListener((view, left, top, right, bottom,
                 oldLeft, oldTop, oldRight, oldBottom) -> {
@@ -219,15 +275,16 @@ public final class MainActivity extends Activity {
             if (width == oldRight - oldLeft) return;
             capCameraWidth(cameraControls, width, dp(520));
             capCameraWidth(cameraNotice, width, dp(440));
-            capCameraWidth(skyStatus, width, dp(440));
+            capCameraWidth(heading, width, dp(520));
         });
 
         setup = new SetupView(this, this::requestCameraPermission, this::chooseLocation,
                 this::openCamera, () -> showGuide(null));
-        root.addView(setup, fill());
+        pages.addView(setup, fill());
         deviceLocation = new DeviceLocation(this, main);
         var prefs = getPreferences(MODE_PRIVATE);
         automaticTracking = prefs.getBoolean("automaticTracking", true);
+        setNight(prefs.getBoolean("nightMode", false));
         if (prefs.contains("latitude")) {
             setLocation(Double.longBitsToDouble(prefs.getLong("latitude", 0)),
                     Double.longBitsToDouble(prefs.getLong("longitude", 0)),
@@ -257,6 +314,49 @@ public final class MainActivity extends Activity {
     private static void applyLegacyInsets(View view, WindowInsets insets) {
         view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
                 insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+    }
+
+    private void setNight(boolean enabled) {
+        night = enabled;
+        String description = enabled ? "Turn Off Night Mode" : "Turn On Night Mode";
+        nightAction.setContentDescription(description);
+        nightAction.setTooltipText(description);
+        styleButton(nightAction, enabled);
+        dress(getWindow());
+    }
+
+    /** Give a window the red light and the full screen that the current view asks for. */
+    void dress(Window window) {
+        View decor = window.getDecorView();
+        if (night) {
+            Paint red = new Paint();
+            red.setColorFilter(new ColorMatrixColorFilter(NIGHT));
+            decor.setLayerType(View.LAYER_TYPE_HARDWARE, red);
+        } else {
+            decor.setLayerType(View.LAYER_TYPE_NONE, null);
+        }
+        // White system icons would undo night mode, so it hides them everywhere.
+        boolean full = night || cameraMode && guide == null;
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController bars = window.getInsetsController();
+            if (bars == null) return;
+            bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            if (full) bars.hide(WindowInsets.Type.systemBars());
+            else bars.show(WindowInsets.Type.systemBars());
+        } else {
+            showLegacyBars(decor, !full);
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void showLegacyBars(View decor, boolean shown) {
+        decor.setSystemUiVisibility(shown ? View.SYSTEM_UI_FLAG_VISIBLE : View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+    }
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused) dress(getWindow());
     }
 
     @Override protected void onResume() {
@@ -326,6 +426,7 @@ public final class MainActivity extends Activity {
         cameraMode = true;
         setup.setVisibility(View.GONE);
         cameraScreen.setVisibility(View.VISIBLE);
+        dress(getWindow());
         resumeCameraIfReady();
         updateOverlay();
     }
@@ -345,6 +446,7 @@ public final class MainActivity extends Activity {
         setControlsHidden(false);
         cameraScreen.setVisibility(View.GONE);
         setup.setVisibility(View.VISIBLE);
+        dress(getWindow());
         refreshSetup();
         updateOverlay();
     }
@@ -738,13 +840,15 @@ public final class MainActivity extends Activity {
         setup.setVisibility(View.GONE);
         cameraScreen.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         guide = new GuideView(this, catalog, id, this::closeGuide);
-        root.addView(guide, fill());
+        pages.addView(guide, fill());
+        dress(getWindow());
         updateOverlay();
     }
 
     private void closeGuide() {
-        root.removeView(guide);
+        pages.removeView(guide);
         guide = null;
+        dress(getWindow());
         cameraScreen.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         updateOverlay();
         if (cameraMode) resumeCameraIfReady();
