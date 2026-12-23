@@ -345,6 +345,7 @@ final class GuideView extends LinearLayout {
             LayoutParams chart = new LayoutParams(-1, activity.dp(190));
             chart.bottomMargin = activity.dp(8);
             article.addView(diagram, chart);
+            findInSky(article, id);
             List<GuideReading.Story> entries = storyEntries().getOrDefault(id, Collections.emptyList());
             GuideReading.Story chapter = null;
             for (GuideReading.Story story : entries) {
@@ -376,9 +377,15 @@ final class GuideView extends LinearLayout {
             String pattern = catalog.constellationIndex.get(star.abbreviation).latin;
             subtitle(article, joined(pattern, star.identification()));
             paragraph(article, catalog.entryText(activity.getAssets(), id), 17);
+            findInSky(article, id);
             link(article, star.abbreviation);
         }
         showArticle(catalog.title(id), article);
+    }
+
+    private void findInSky(LinearLayout article, String id) {
+        Button find = resource(article, "Find in Sky", () -> activity.findInSky(id));
+        Ui.leading(find, "compass");
     }
 
     private Map<String, List<GuideReading.Story>> storyEntries() {
@@ -452,6 +459,10 @@ final class GuideView extends LinearLayout {
                 + "Point the rear camera at the sky and turn on AR. Move away from magnets and metal, then give the compass a moment to settle.", 17);
         paragraph(article, "Start with a bright star near the middle of the screen. "
                 + "Tap a ring to identify a star or a line to explore its constellation.", 17);
+        TextView guided = paragraph(article, "Take a Tour", 21);
+        Ui.leading(guided, "constellation");
+        paragraph(article, "Tours in the camera bar lead you from one sight to the next with an arrow. "
+                + "Draw Sky shows the same sky as a picture, so you can explore under cloud or by day.", 17);
         TextView conditions = paragraph(article, "When Stars Are Hard to See", 21);
         Ui.leading(conditions, "star");
         paragraph(article, "The guide predicts where stars should appear. Clouds, daylight, city lights "

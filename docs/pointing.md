@@ -33,7 +33,7 @@ The first is corrected in sky coordinates and the second in camera coordinates. 
 
 Every recognized object is a sighting: the phone's pose, the direction in the camera and the true direction. A small weighted least squares fit finds the turn, tilt, sideways offset and roll that explain all sightings, pulled toward no correction. A sighting counts most in the pose that gave it and less as it ages or the phone turns away. The object in view therefore lands on its mark, and earlier ones still help elsewhere. An automatic sighting expires after ten minutes. The overlay moves at up to four degrees per second, so it never jumps.
 
-With AR on, **Align** lists the bright objects near the middle of the view. Choose one and tap the real object. A tap replaces everything seen before and stays until you change the location, return to setup or choose **Reset Alignment**.
+With AR on, **Settings → Align the Sky** lists the bright objects near the middle of the view. Choose one and tap the real object. A tap replaces everything seen before and stays until you change the location, return to setup or choose **Reset Alignment**.
 
 ## Automatic Sky Tracking
 
@@ -48,7 +48,7 @@ The matcher works in camera sensor coordinates at capture time. For unknown came
 
 A pattern or the Moon with stars needs three frames that agree. A lone light needs five. Streetlights and aircraft near a bright star's predicted place can still fool a single picture, so verify against a known object.
 
-This is a local refinement within eight degrees. To recover from larger heading errors, calibrate the compass and use **Align**.
+This is a local refinement within eight degrees. To recover from larger heading errors, calibrate the compass and use **Align the Sky**.
 
 ## Reproduce the numerical checks
 

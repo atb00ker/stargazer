@@ -16,6 +16,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -74,6 +75,11 @@ final class SkyView extends View {
     private boolean paintingMilkyWay;
     private SkyMath.Horizon horizon;
     private boolean drawn, figuresShown = true;
+    private final double[] viewAxes = new double[9];
+    private String target, directions;
+    private long onTarget;
+    private boolean arrived;
+    private BiConsumer<String, Boolean> onGuidance = (directions, arrived) -> {};
     private double latitude, longitude, horizontal, vertical;
     private int rotation = 90;
     private long computedAt;
@@ -320,8 +326,36 @@ final class SkyView extends View {
     private SkyMath.Point position(String id) {
         for (Mark mark : wanderers) if (mark.id.equals(id)) return mark.point;
         for (Mark mark : marks) if (mark.id.equals(id)) return mark.point;
+        for (Pattern pattern : patterns) if (pattern.id.equals(id)) return pattern.center;
         return moon;
     }
+
+    /** Where an object is now, or null while the location or the catalog is missing. */
+    SkyMath.Point find(String id) {
+        if (!hasLocation || catalog == null) return null;
+        refresh();
+        return position(id);
+    }
+
+    List<Tour> tours() {
+        SkyMath.Point facing = new SkyMath.Point();
+        facing.east = viewAxes[6];
+        facing.north = viewAxes[7];
+        facing.up = viewAxes[8];
+        return hasLocation && catalog != null
+                ? Tour.available(catalog, java.util.Arrays.asList(planets.bodies), this::find, facing) : new ArrayList<>();
+    }
+
+    /** Lead the user to an object. The listener hears each new direction, then the arrival. */
+    void setTarget(String id) {
+        target = id;
+        directions = null;
+        arrived = false;
+        onTarget = 0;
+        invalidate();
+    }
+
+    void setGuidanceListener(BiConsumer<String, Boolean> listener) { onGuidance = listener; }
 
     void cancelAlignment() {
         if (aligning != null) invalidate();
@@ -413,19 +447,8 @@ final class SkyView extends View {
         super.onDetachedFromWindow();
     }
 
-    @Override protected void onDraw(Canvas canvas) {
-        displayed = false;
-        if (!active || !hasLocation || !pointing.ready()) {
-            dial.clear();
-            if (drawn) canvas.drawColor(MainActivity.INK);
-            return;
-        }
-        double[] axes = pointing.axes;
-        if (cameraFrameTime != 0) {
-            if (SystemClock.elapsedRealtimeNanos() - cameraFrameTime >= SkyMath.Pose.MAX_AGE
-                    || !pointing.cameraAxesAt(cameraFrameTime, frameAxes)) return;
-            axes = frameAxes;
-        }
+    /** Move everything along with the sky. */
+    private void refresh() {
         long now = System.currentTimeMillis();
         // Sidereal drift is under 0.042 degrees in ten seconds.
         if (now < computedAt || now - computedAt >= 10000) {
@@ -444,6 +467,22 @@ final class SkyView extends View {
             pointing.updateLocation(latitude, longitude, now);
             computedAt = now;
         }
+    }
+
+    @Override protected void onDraw(Canvas canvas) {
+        displayed = false;
+        if (!active || !hasLocation || !pointing.ready()) {
+            dial.clear();
+            if (drawn) canvas.drawColor(MainActivity.INK);
+            return;
+        }
+        double[] axes = pointing.axes;
+        if (cameraFrameTime != 0) {
+            if (SystemClock.elapsedRealtimeNanos() - cameraFrameTime >= SkyMath.Pose.MAX_AGE
+                    || !pointing.cameraAxesAt(cameraFrameTime, frameAxes)) return;
+            axes = frameAxes;
+        }
+        refresh();
         if (drawn) projection.configure(getWidth(), getHeight(), LONG_VIEW, SHORT_VIEW, getWidth() < getHeight() ? 90 : 0);
         else projection.configure(getWidth(), getHeight(), horizontal, vertical, rotation);
         System.arraycopy(axes, 0, drawnAxes, 0, 9);
@@ -457,6 +496,7 @@ final class SkyView extends View {
             axes = alignedAxes;
         }
         dial.point(axes);
+        System.arraycopy(axes, 0, viewAxes, 0, 9);
         projection.project(moon, axes);
         for (Mark mark : wanderers) projection.project(mark.point, axes);
         for (Mark mark : marks) projection.project(mark.point, axes);
@@ -501,7 +541,51 @@ final class SkyView extends View {
                 label(canvas, mark.id, mark.point.x, mark.point.y);
             }
         }
+        if (target != null) drawTarget(canvas, axes);
         displayed = true;
+    }
+
+    /** Circle the object of a tour, or point an arrow toward it from the middle of the screen. */
+    private void drawTarget(Canvas canvas, double[] axes) {
+        SkyMath.Point point = position(target);
+        projection.project(point, axes);
+        float middle = getWidth() / 2f, center = getHeight() / 2f, reach = 0.36f * Math.min(getWidth(), getHeight());
+        boolean near = point.visible && Math.hypot(point.x - middle, point.y - center) < reach;
+        long now = SystemClock.elapsedRealtime();
+        if (!near) onTarget = 0;
+        else if (onTarget == 0) onTarget = now;
+        ink.setColor(SELECTED);
+        ink.setStrokeWidth(2.5f * density);
+        if (point.visible) {
+            boolean wide = Character.isLetter(target.charAt(0)) && catalog.constellationIndex.containsKey(target);
+            float pulse = 1 + 0.08f * (float) Math.sin(now / 250.0);
+            ink.setAlpha(arrived ? 90 : 230);
+            canvas.drawCircle(point.x, point.y, (wide ? reach * 0.75f : 30 * density) * pulse, ink);
+        } else {
+            canvas.save();
+            canvas.translate(middle, center);
+            canvas.rotate((float) Math.toDegrees(Math.atan2(point.down, point.right)));
+            area.rewind();
+            area.moveTo(reach - 16 * density, -20 * density);
+            area.lineTo(reach + 8 * density, 0);
+            area.lineTo(reach - 16 * density, 20 * density);
+            canvas.drawPath(area, ink);
+            canvas.drawLine(reach - 44 * density, 0, reach + 6 * density, 0, ink);
+            canvas.restore();
+        }
+        if (arrived) return;
+        arrived = onTarget != 0 && now - onTarget > 700;
+        String text = Tour.directions(Math.toDegrees(Math.atan2(axes[6], axes[7])), degreesUp(axes[8]),
+                Math.toDegrees(Math.atan2(point.east, point.north)), degreesUp(point.up));
+        if (near) text = "Hold steady";
+        if (!arrived && text.equals(directions)) return;
+        directions = text;
+        onGuidance.accept(text, arrived);
+        if (onTarget != 0) postInvalidateDelayed(200);
+    }
+
+    private static double degreesUp(double up) {
+        return Math.toDegrees(Math.asin(Math.max(-1, Math.min(1, up))));
     }
 
     private void drawSky(Canvas canvas, double[] axes) {
