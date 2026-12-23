@@ -68,7 +68,7 @@ public final class MainActivity extends Activity {
     private CameraPreview camera;
     private Button toggle;
     private boolean automaticTracking, analysisUnavailable;
-    /** Show a drawn sky instead of the camera. */
+    /** VR: show a drawn sky instead of the camera. */
     private boolean drawn;
     private boolean figuresShown;
     private Button viewAction;
@@ -358,8 +358,8 @@ public final class MainActivity extends Activity {
         if (enabled) camera.stop();
         cameraNotice.setVisibility(View.GONE);
         toggle.setVisibility(enabled ? View.GONE : View.VISIBLE);
-        viewAction.setText(enabled ? "Camera" : "Draw Sky");
-        String description = enabled ? "Switch to Camera" : "Switch to Drawn Sky";
+        viewAction.setText(enabled ? "Camera" : "VR");
+        String description = enabled ? "Switch to Camera" : "Switch to VR";
         viewAction.setContentDescription(description);
         viewAction.setTooltipText(description);
         viewAction.setCompoundDrawables(null, Ui.icon(this, enabled ? "camera" : "star", PAPER, 21), null, null);
@@ -736,7 +736,7 @@ public final class MainActivity extends Activity {
                 } else if (analysisUnavailable) {
                     message = "Using phone sensors. Switch tracking off and on to retry.";
                 } else if (drawn) {
-                    message = "Works in the camera view. The drawn sky keeps the last correction.";
+                    message = "Works in the camera view. VR keeps the last correction.";
                 } else if (!augment) {
                     message = "Turn on AR to start recognizing the sky.";
                 } else if (sky.trackingLocked()) {

@@ -84,7 +84,7 @@ def back():
 
 
 def check_camera_controls(button):
-    labels = ("AR On", "Switch to Drawn Sky", "Tours", "Settings", "Hide Camera Controls")
+    labels = ("AR On", "Switch to VR", "Tours", "Settings", "Hide Camera Controls")
     positions = [bounds(find(label, view_class=button)) for label in labels]
     assert all(rect[1::2] == positions[0][1::2] for rect in positions), "Camera controls are not in one row"
     assert all(left[2] < right[0] for left, right in zip(positions, positions[1:])), "Camera buttons touch"
@@ -201,7 +201,7 @@ def check_tour(button):
 
 def check_drawn_sky(button):
     """The drawn sky needs no camera, follows the phone and survives a restart."""
-    find("Switch to Drawn Sky", tap=True, view_class=button)
+    find("Switch to VR", tap=True, view_class=button)
     find("Switch to Camera", view_class=button)
     for name, heading in (("north", 0), ("east", 90), ("south", 180), ("west", 270)):
         aim(heading, 30)

@@ -462,7 +462,7 @@ final class GuideView extends LinearLayout {
         TextView guided = paragraph(article, "Take a Tour", 21);
         Ui.leading(guided, "constellation");
         paragraph(article, "Tours in the camera bar lead you from one sight to the next with an arrow. "
-                + "Draw Sky shows the same sky as a picture, so you can explore under cloud or by day.", 17);
+                + "VR shows the same sky as a picture, so you can explore under cloud or by day.", 17);
         TextView conditions = paragraph(article, "When Stars Are Hard to See", 21);
         Ui.leading(conditions, "star");
         paragraph(article, "The guide predicts where stars should appear. Clouds, daylight, city lights "

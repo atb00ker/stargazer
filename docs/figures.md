@@ -1,6 +1,6 @@
 # Drawn sky and constellation figures
 
-**Draw Sky** in the camera bar replaces the camera with a painted sky. It uses the same positions, compass and corrections as AR, and shows about 50 by 88 degrees so that whole constellations fit.
+**VR** in the camera bar replaces the camera with a painted sky. It uses the same positions, compass and corrections as AR, and shows about 50 by 88 degrees so that whole constellations fit.
 
 | What you see | How true it is |
 | --- | --- |

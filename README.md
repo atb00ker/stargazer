@@ -25,7 +25,7 @@ Open **Settings** in the camera bar to change **Location**, browse the **Field G
 
 The camera fills the screen. The bar at the top shows the time and, with AR on, the direction and height that the phone points at. Use the down arrow in the camera bar to hide the controls and keep only that bar. Tap the sky to show them again.
 
-Tap **Draw Sky** to replace the camera with a painted sky that follows the phone. It shows the stars, planets, the Moon with its current phase, the Milky Way and cloud-like constellation figures. It also works under cloud and by day. The [figure notes](docs/figures.md) say which parts are real. Tap **Camera** to return.
+Tap **VR** to replace the camera with a painted sky that follows the phone. It shows the stars, planets, the Moon with its current phase, the Milky Way and cloud-like constellation figures. It also works under cloud and by day. The [figure notes](docs/figures.md) say which parts are real. Tap **Camera** to return.
 
 **Tours** walk through what is above the horizon now, such as tonight's highlights, the planets or the zodiac. An arrow and short directions lead to each stop. When you arrive, the app says what you are looking at. **Find in Sky** in a field guide entry leads to a single object in the same way.
 
