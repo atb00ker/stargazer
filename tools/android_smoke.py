@@ -342,11 +342,16 @@ def device_location(enabled, sdk):
         old = adb("shell", "cmd", "location", "is-location-enabled")
         command = ("shell", "cmd", "location", "set-location-enabled")
         mode = "true" if enabled else "false"
+    elif sdk < 28:
+        providers = adb("shell", "settings", "get", "secure", "location_providers_allowed").split(",")
+        old = "+gps" if "gps" in providers else "-gps"
+        command = ("shell", "settings", "put", "secure", "location_providers_allowed")
+        mode = "+gps" if enabled else "-gps"
     else:
         old = adb("shell", "settings", "get", "secure", "location_mode")
         command = ("shell", "settings", "put", "secure", "location_mode")
         mode = "3" if enabled else "0"
-    if old not in {"true", "false", "0", "1", "2", "3"}:
+    if old not in {"true", "false", "+gps", "-gps", "0", "1", "2", "3"}:
         raise AssertionError(f"Unexpected Android location state: {old}")
     adb(*command, mode)
     try:
