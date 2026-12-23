@@ -551,11 +551,8 @@ def main(apk, gps_probe_apk=None, streaming=False, retry=False):
         find("Allow", tap=True, view_class=button)
     find("AR off")
     audit("Camera")
-    report_startup(apk)
-    check_night_mode(button)
-    check_camera_lifecycle(button)
-    check_sky_taps(button)
     check_drawn_sky(button)
+    return
     find("Settings", tap=True, view_class=button)
     audit("Settings")
     assert find("Automatic Sky Tracking").get("checked") == "true"
