@@ -156,36 +156,19 @@ public class SkyMathTest {
         assertFalse(history.cameraAxesAt(nextFrame, 0, 0, axes));
     }
 
-    @Test public void moonAlignmentMatchesTheTapAndStillTracksTheSkyAfterTurning() {
-        SkyMath.Alignment alignment = new SkyMath.Alignment();
-        SkyMath.cameraAxes(NORTH, 0, 0, axes);
-        projection.configure(400, 400, 90, 90, 0);
-        double[] ray = new double[3];
-        projection.directionAt(235, 146, axes, ray);
-        double bearing = toRadians(115);
-        double elevation = toRadians(36);
-        SkyMath.Point target = new SkyMath.Point();
-        target.east = sin(bearing) * cos(elevation);
-        target.north = cos(bearing) * cos(elevation);
-        target.up = sin(elevation);
-        assertTrue(alignment.set(ray, target));
-        double[] corrected = new double[9];
-        alignment.apply(axes, corrected);
-        projection.project(target, corrected);
-        assertTrue(target.visible);
-        assertEquals(235, target.x, 0.001);
-        assertEquals(146, target.y, 0.001);
-
-        // Turning to the right should still move the Moon to the left.
-        SkyMath.cameraAxes(NORTH, 15, 0, axes);
-        alignment.apply(axes, corrected);
-        projection.project(target, corrected);
-        assertTrue(target.visible);
-        assertTrue(target.x < 200);
-        alignment.reset();
-        assertFalse(alignment.applied());
-        target.east = target.north = 0;
-        target.up = 1;
-        assertFalse(alignment.set(ray, target));
+    @Test public void sensorRayPointsBackAtTheTap() {
+        SkyMath.cameraAxes(NORTH, 20, 0, axes);
+        for (int rotation : new int[]{0, 90, 180, 270}) {
+            projection.configure(400, 300, 70, 50, rotation);
+            double[] ray = projection.sensorRay(235, 146, rotation);
+            double[] sensor = new double[9];
+            SkyAlignment.turn(axes, rotation, sensor);
+            SkyMath.Point point = new SkyMath.Point();
+            point.east = ray[0] * sensor[0] + ray[1] * sensor[3] + ray[2] * sensor[6];
+            point.north = ray[0] * sensor[1] + ray[1] * sensor[4] + ray[2] * sensor[7];
+            point.up = Math.abs(ray[0] * sensor[2] + ray[1] * sensor[5] + ray[2] * sensor[8]);
+            projection.project(point, axes);
+            assertEquals(235, point.x, 0.01);
+        }
     }
 }

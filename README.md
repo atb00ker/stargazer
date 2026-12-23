@@ -19,9 +19,9 @@ Point an Android phone at the night sky and switch on AR to trace constellation 
 3. The camera opens as soon as both setup checks are ready. Turn on AR and point at a recognizable bright star. If the app reports uncertain heading, step away from metal or magnets and move the phone slowly through a figure eight.
 4. Tap a star, line or label. Use **Read Entry** for the full article, then **Back** to return. Tap **AR On** to clear the overlay.
 
-When the Moon is visible, tap **Moon** in the camera bar, then tap the real Moon in the camera view. The app uses the predicted lunar position to correct heading and tilt for that observing session. Open **Moon** again to realign or reset.
+Hold the phone steady with the Moon, a planet or a bright star in view. After about two seconds the app recognizes it and corrects the compass and tilt. One very bright object is enough, and patterns such as Orion's Belt work too. You can also tap **Align** in the camera bar, choose what you see and tap it in the camera view.
 
-Open **Settings** in the camera bar to change **Location**, browse the **Field Guide** or enable **Automatic Sky Tracking**. Tracking starts off and remembers your preference. With AR on, hold the phone steady for a few seconds. Check Settings to see whether the camera has found a match. If the sensor estimate is far off, align the Moon manually first. Turn tracking off to save battery or keep just the manual adjustment.
+Open **Settings** in the camera bar to change **Location**, browse the **Field Guide** or turn off **Automatic Sky Tracking** to save battery. Settings also names the object that the camera last recognized.
 
 Use the down arrow in the camera bar to hide the controls. Tap the sky to show them again.
 

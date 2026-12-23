@@ -4,6 +4,8 @@ import static java.lang.Math.*;
 
 /** Geometric direction to the Moon's center from sea level, without atmospheric refraction. */
 final class LunarPosition {
+    static final String NAME = "Moon";
+
     private LunarPosition() { }
 
     // Meeus, Astronomical Algorithms (2nd ed.), ch. 47, leading terms of tables 47.A/B.

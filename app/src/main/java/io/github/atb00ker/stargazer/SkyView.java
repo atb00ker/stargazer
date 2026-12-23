@@ -22,7 +22,7 @@ import java.util.concurrent.ExecutionException;
 
 /** Transparent sibling of the camera preview. Only drawn marks participate in picking. */
 final class SkyView extends View {
-    static final String MOON = "Moon";
+    static final String MOON = LunarPosition.NAME;
     private static final int SELECTED = Ui.ACCENT;
     private static final int MAX_LABELS = 8;
     private final Paint ink = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -31,12 +31,14 @@ final class SkyView extends View {
     private final int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
     private final Pointing pointing;
     private final SkyMath.Projection projection = new SkyMath.Projection();
-    private final SkyMath.Alignment alignment = new SkyMath.Alignment();
+    private final SkyAlignment alignment = new SkyAlignment();
     private final SkyMath.Point moon = new SkyMath.Point();
     private final double[] frameAxes = new double[9];
     private final double[] drawnAxes = new double[9];
+    private final double[] sensorAxes = new double[9];
     private final double[] alignedAxes = new double[9];
-    private final double[] observedMoon = new double[3];
+    private final Planets planets = new Planets();
+    private final List<Mark> wanderers = new ArrayList<>();
     private final List<Mark> marks = new ArrayList<>();
     private final List<Pattern> patterns = new ArrayList<>();
     private final Map<String, String> names = new HashMap<>();
@@ -44,13 +46,14 @@ final class SkyView extends View {
     private int labelCount;
     private Consumer<String> onSelect = id -> {};
     private Consumer<String> onStatus = message -> {};
-    private Consumer<Boolean> onMoonAligned = aligned -> {};
+    private Runnable onAligned = () -> {};
     private double latitude, longitude, horizontal, vertical;
     private int rotation = 90;
     private long computedAt;
     private long cameraFrameTime;
     private boolean hasLocation, active, displayed;
-    private boolean findingMoon, moonTouch;
+    private String aligning;
+    private SkyAlignment.Sighting alignmentTouch;
     private String selection;
     private List<String> touch;
     private float touchX, touchY;
@@ -58,21 +61,23 @@ final class SkyView extends View {
     private Dialog chooser;
     private Catalog catalog;
     private final SkyTracking tracking = new SkyTracking();
-    private final double[] trackedAxes = new double[9];
     private List<Catalog.Star> references;
     private boolean automatic;
     private volatile long generation;
 
     private final class Mark {
-        final Catalog.Star star;
         final String id;
-        final float radius;
+        double ra, dec, magnitude;
+        float radius;
         final SkyMath.Point point = new SkyMath.Point();
 
-        Mark(Catalog.Star star) {
-            this.star = star;
-            id = Integer.toString(star.hip);
-            radius = density * (float) Math.max(2, Math.min(5, 4.8 - star.magnitude * 0.55));
+        Mark(String id) { this.id = id; }
+
+        void place(double ra, double dec, double magnitude) {
+            this.ra = ra;
+            this.dec = dec;
+            this.magnitude = magnitude;
+            radius = density * (float) Math.max(2, Math.min(5, 4.8 - magnitude * 0.55));
         }
     }
 
@@ -124,14 +129,19 @@ final class SkyView extends View {
         patterns.clear();
         Map<Integer, Mark> byHip = new HashMap<>();
         for (Catalog.Star star : catalog.stars) {
-            Mark mark = new Mark(star);
+            Mark mark = new Mark(Integer.toString(star.hip));
+            mark.place(star.ra, star.dec, star.magnitude);
             marks.add(mark);
             byHip.put(star.hip, mark);
             names.put(mark.id, star.name);
         }
-        marks.sort(Comparator.comparingDouble(mark -> mark.star.magnitude));
-        references = new ArrayList<>(marks.size());
-        for (Mark mark : marks) references.add(mark.star);
+        marks.sort(Comparator.comparingDouble(mark -> mark.magnitude));
+        references = new ArrayList<>(catalog.stars);
+        wanderers.clear();
+        for (Planets.Body planet : planets.bodies) {
+            wanderers.add(new Mark(planet.name));
+            names.put(planet.name, planet.name);
+        }
         for (Catalog.Constellation constellation : catalog.constellations) {
             Pattern pattern = new Pattern(constellation.abbreviation);
             patterns.add(pattern);
@@ -188,18 +198,18 @@ final class SkyView extends View {
             return;
         }
         if (frame == null || version != generation) return;
-        double[] bias = frame.measure(y, width, height);
+        List<SkyAlignment.Sighting> seen = frame.measure(y, width, height);
         post(() -> {
             if (generation == frame.generation && pointing.ready()
                     && SystemClock.elapsedRealtime() - frame.time < 500) {
-                tracking.observe(frame.time, bias);
+                alignment.add(tracking.observe(frame.time, seen));
                 invalidate();
             }
         });
     }
 
     private SkyTracking.Frame capture(long version, long timestamp) {
-        if (version != generation || !automatic || !active || findingMoon || !pointing.ready()
+        if (version != generation || !automatic || !active || aligning != null || !pointing.ready()
                 || references == null || horizontal <= 0 || vertical <= 0) return null;
         long now = SystemClock.elapsedRealtimeNanos();
         double[] raw = new double[9];
@@ -211,14 +221,12 @@ final class SkyView extends View {
             if (!pointing.stationaryAxes(now, raw)) return null;
             timestamp = now;
         }
-        double[] base = raw;
-        if (alignment.applied()) {
-            base = new double[9];
-            alignment.apply(raw, base);
-        }
+        double[] sensor = new double[9], expected = new double[9];
+        SkyAlignment.turn(raw, rotation, sensor);
+        alignment.target(timestamp / 1_000_000L, sensor, expected);
         return new SkyTracking.Frame(version, timestamp / 1_000_000L,
                 System.currentTimeMillis() - (now - timestamp) / 1_000_000L,
-                latitude, longitude, horizontal, vertical, rotation, base, references);
+                latitude, longitude, horizontal, vertical, sensor, expected, references);
     }
 
     void cameraFrame(long timestamp) {
@@ -229,7 +237,11 @@ final class SkyView extends View {
     }
 
     private void pointingChanged() {
-        if (automatic && !pointing.ready()) invalidateTracking();
+        if (automatic && !pointing.ready()) {
+            // A compass that lost its bearings no longer has the error that was measured.
+            invalidateTracking();
+            alignment.forgetAutomatic();
+        }
         if (cameraFrameTime == 0 || !pointing.ready()
                 || SystemClock.elapsedRealtimeNanos() - cameraFrameTime >= SkyMath.Pose.MAX_AGE) {
             postInvalidateOnAnimation();
@@ -238,27 +250,59 @@ final class SkyView extends View {
 
     void setOnSelectionListener(Consumer<String> listener) { onSelect = listener; }
     void setStatusListener(Consumer<String> listener) { onStatus = listener; }
-    void setMoonAlignmentListener(Consumer<Boolean> listener) { onMoonAligned = listener; }
+    void setAlignmentListener(Runnable listener) { onAligned = listener; }
 
-    String beginMoonAlignment() {
+    /** Wait for a tap on the real object. Returns the reason when that is not possible now. */
+    String beginAlignment(String id) {
         if (!active || !displayed || !pointing.ready()) return "Wait for the camera and compass to find your direction.";
-        if (moon.up <= 0) return "The Moon is below the horizon at your observing location.";
-        if (Math.hypot(moon.east, moon.north) < 0.05) return "Try again when the Moon is away from directly overhead.";
+        SkyMath.Point point = position(id);
+        String name = MOON.equals(id) ? "The Moon" : names.get(id);
+        if (point.up <= 0) return name + " is below the horizon at your observing location.";
         invalidateTracking();
-        findingMoon = true;
+        aligning = id;
         invalidate();
         return null;
     }
 
-    void cancelMoonAlignment() {
-        if (findingMoon) invalidate();
-        findingMoon = false;
-        moonTouch = false;
+    private SkyMath.Point position(String id) {
+        for (Mark mark : wanderers) if (mark.id.equals(id)) return mark.point;
+        for (Mark mark : marks) if (mark.id.equals(id)) return mark.point;
+        return moon;
     }
 
-    boolean hasMoonAlignment() { return alignment.applied(); }
+    void cancelAlignment() {
+        if (aligning != null) invalidate();
+        aligning = null;
+        alignmentTouch = null;
+    }
 
-    void resetMoonAlignment() {
+    /** Bright objects near the middle of the view, closest first. */
+    List<String> alignmentChoices() {
+        List<String> choices = new ArrayList<>();
+        if (!active || !pointing.ready()) return choices;
+        Map<String, Double> closeness = new HashMap<>();
+        consider(closeness, MOON, moon);
+        for (Mark mark : wanderers) if (mark.magnitude < 1.6) consider(closeness, mark.id, mark.point);
+        for (Mark mark : marks) if (mark.magnitude < 1.6) consider(closeness, mark.id, mark.point);
+        choices.addAll(closeness.keySet());
+        choices.sort(Comparator.comparingDouble(id -> -closeness.get(id)));
+        return choices.size() > 5 ? choices.subList(0, 5) : choices;
+    }
+
+    private void consider(Map<String, Double> closeness, String id, SkyMath.Point point) {
+        double cosine = point.east * drawnAxes[6] + point.north * drawnAxes[7] + point.up * drawnAxes[8];
+        if (point.up > 0.05 && cosine > Math.cos(Math.toRadians(50))) closeness.put(id, cosine);
+    }
+
+    boolean aligned() { return alignment.applied(); }
+
+    /** The name of the object that the camera recognized most recently, or null. */
+    String recognized() {
+        String id = tracking.lastBody();
+        return id == null ? null : names.get(id);
+    }
+
+    void resetAlignment() {
         invalidateTracking();
         alignment.reset();
         resetFrame();
@@ -270,7 +314,7 @@ final class SkyView extends View {
     }
 
     void setLocation(double latitude, double longitude) {
-        if (!hasLocation || latitude != this.latitude || longitude != this.longitude) resetMoonAlignment();
+        if (!hasLocation || latitude != this.latitude || longitude != this.longitude) resetAlignment();
         this.latitude = latitude;
         this.longitude = longitude;
         hasLocation = true;
@@ -296,7 +340,7 @@ final class SkyView extends View {
         invalidateTracking();
         active = false;
         cameraFrameTime = 0;
-        cancelMoonAlignment();
+        cancelAlignment();
         pointing.stop();
         if (chooser != null) chooser.dismiss();
         selection = null;
@@ -327,25 +371,30 @@ final class SkyView extends View {
         // Sidereal drift is under 0.042 degrees in ten seconds.
         if (now < computedAt || now - computedAt >= 10000) {
             SkyMath.Horizon horizon = new SkyMath.Horizon(now, latitude, longitude);
-            for (Mark mark : marks) horizon.locate(mark.star.ra, mark.star.dec, mark.point);
+            planets.update(now);
+            for (int index = 0; index < wanderers.size(); index++) {
+                Planets.Body planet = planets.bodies[index];
+                wanderers.get(index).place(planet.ra, planet.dec, planet.magnitude);
+            }
+            for (Mark mark : wanderers) horizon.locate(mark.ra, mark.dec, mark.point);
+            for (Mark mark : marks) horizon.locate(mark.ra, mark.dec, mark.point);
             LunarPosition.locate(now, latitude, longitude, moon);
             pointing.updateLocation(latitude, longitude, now);
             computedAt = now;
         }
         projection.configure(getWidth(), getHeight(), horizontal, vertical, rotation);
         System.arraycopy(axes, 0, drawnAxes, 0, 9);
-        if (findingMoon) {
+        if (aligning != null) {
             displayed = true;
             return;
         }
-        if (alignment.applied()) {
-            alignment.apply(axes, alignedAxes);
+        SkyAlignment.turn(axes, rotation, sensorAxes);
+        if (alignment.apply(SystemClock.elapsedRealtime(), sensorAxes, sensorAxes)) {
+            SkyAlignment.turn(sensorAxes, -rotation, alignedAxes);
             axes = alignedAxes;
         }
-        if (automatic && tracking.apply(SystemClock.elapsedRealtime(), axes, trackedAxes)) {
-            axes = trackedAxes;
-        }
         projection.project(moon, axes);
+        for (Mark mark : wanderers) projection.project(mark.point, axes);
         for (Mark mark : marks) projection.project(mark.point, axes);
         labelCount = 0;
         if (moon.visible) {
@@ -355,13 +404,13 @@ final class SkyView extends View {
             label(canvas, MOON, moon.x, moon.y);
         }
         for (Pattern pattern : patterns) drawLines(canvas, pattern);
+        for (Mark mark : wanderers) {
+            drawMark(canvas, mark);
+            if (mark.point.visible) label(canvas, mark.id, mark.point.x, mark.point.y);
+        }
         for (Mark mark : marks) {
-            if (!mark.point.visible) continue;
-            boolean selected = mark.id.equals(selection);
-            ink.setColor(selected ? SELECTED : 0xd5f2f8ff);
-            ink.setStrokeWidth((selected ? 1.8f : 1f) * density);
-            canvas.drawCircle(mark.point.x, mark.point.y, mark.radius, ink);
-            if (selected) label(canvas, mark.id, mark.point.x, mark.point.y);
+            drawMark(canvas, mark);
+            if (mark.point.visible && mark.id.equals(selection)) label(canvas, mark.id, mark.point.x, mark.point.y);
         }
         for (Pattern pattern : patterns) {
             if (pattern.count != 0 && !pattern.id.equals(selection)) {
@@ -369,12 +418,20 @@ final class SkyView extends View {
             }
         }
         for (Mark mark : marks) {
-            if (labelCount == MAX_LABELS || mark.star.magnitude > 1.8) break;
+            if (labelCount == MAX_LABELS || mark.magnitude > 1.8) break;
             if (mark.point.visible && !mark.id.equals(selection)) {
                 label(canvas, mark.id, mark.point.x, mark.point.y);
             }
         }
         displayed = true;
+    }
+
+    private void drawMark(Canvas canvas, Mark mark) {
+        if (!mark.point.visible) return;
+        boolean selected = mark.id.equals(selection);
+        ink.setColor(selected ? SELECTED : 0xd5f2f8ff);
+        ink.setStrokeWidth((selected ? 1.8f : 1f) * density);
+        canvas.drawCircle(mark.point.x, mark.point.y, mark.radius, ink);
     }
 
     private void drawLines(Canvas canvas, Pattern pattern) {
@@ -432,6 +489,11 @@ final class SkyView extends View {
     private List<String> pick(float x, float y) {
         SkyMath.Hits hits = new SkyMath.Hits();
         if (moon.visible) hits.add(MOON, true, Math.hypot(x - moon.x, y - moon.y) / density);
+        for (Mark mark : wanderers) {
+            if (mark.point.visible) {
+                hits.add(mark.id, true, Math.hypot(x - mark.point.x, y - mark.point.y) / density);
+            }
+        }
         for (Mark mark : marks) {
             if (mark.point.visible) {
                 hits.add(mark.id, true, Math.hypot(x - mark.point.x, y - mark.point.y) / density);
@@ -458,9 +520,12 @@ final class SkyView extends View {
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
             touchX = x;
             touchY = y;
-            moonTouch = findingMoon;
-            if (moonTouch) {
-                projection.directionAt(x, y, drawnAxes, observedMoon);
+            if (aligning != null) {
+                double[] sensor = new double[9];
+                SkyAlignment.turn(drawnAxes, rotation, sensor);
+                SkyMath.Point point = position(aligning);
+                alignmentTouch = new SkyAlignment.Sighting(aligning, SystemClock.elapsedRealtime(), true, sensor,
+                        projection.sensorRay(x, y, rotation), new double[]{point.east, point.north, point.up});
                 touch = null;
             } else {
                 touch = pick(x, y);
@@ -470,22 +535,22 @@ final class SkyView extends View {
         if (event.getActionMasked() == MotionEvent.ACTION_CANCEL || event.getPointerCount() > 1
                 || Math.hypot(x - touchX, y - touchY) > slop) {
             touch = null;
-            moonTouch = false;
-        } else if (event.getActionMasked() == MotionEvent.ACTION_UP && (touch != null || moonTouch)) {
+            alignmentTouch = null;
+        } else if (event.getActionMasked() == MotionEvent.ACTION_UP && (touch != null || alignmentTouch != null)) {
             performClick();
             touch = null;
-            moonTouch = false;
+            alignmentTouch = null;
         }
         return true;
     }
 
     @Override public boolean performClick() {
         super.performClick();
-        if (moonTouch) {
-            boolean corrected = moon.up > 0 && alignment.set(observedMoon, moon);
-            if (corrected) cancelMoonAlignment();
-            onMoonAligned.accept(corrected);
-            if (corrected) resetFrame();
+        if (alignmentTouch != null) {
+            alignment.align(alignmentTouch);
+            cancelAlignment();
+            onAligned.run();
+            resetFrame();
             return true;
         }
         if (touch == null) return false;

@@ -18,11 +18,20 @@ import java.util.function.Consumer;
 final class SkyDetails {
     private SkyDetails() { }
 
+    /** The Moon and planets move, so the bundled guide has no entry for them. */
+    static boolean hasEntry(Catalog catalog, String id) {
+        return catalog.constellationIndex.containsKey(id) || Character.isDigit(id.charAt(0));
+    }
+
+    static String title(Catalog catalog, String id) {
+        return hasEntry(catalog, id) ? catalog.title(id) : id;
+    }
+
     static LinearLayout heading(MainActivity activity, Catalog catalog, String id) {
         Catalog.Constellation constellation = catalog.constellationIndex.get(id);
         boolean moon = SkyView.MOON.equals(id);
         String detail;
-        if (moon) {
+        if (!hasEntry(catalog, id)) {
             detail = "Predicted from your location and time";
         } else if (constellation != null) {
             detail = constellation.name + " · " + constellation.abbreviation;
@@ -42,7 +51,7 @@ final class SkyDetails {
         LinearLayout labels = new LinearLayout(activity);
         labels.setOrientation(LinearLayout.VERTICAL);
         labels.setPaddingRelative(activity.dp(12), 0, activity.dp(8), 0);
-        TextView title = activity.text(moon ? SkyView.MOON : catalog.title(id), 18);
+        TextView title = activity.text(title(catalog, id), 18);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         labels.addView(title);
         TextView subtitle = activity.text(detail, 14);

@@ -42,16 +42,23 @@ public class SkyMatcherTest {
         byte[] frame = sky();
         placeStars(frame, 0.025, 0.015, -0.021, 3);
         for (int i = 0; i < 8; i++) spot(frame, 100 + 86 * i, 280 + 11 * (i % 3));
-        assertNull(match(frame, STARS, null, 0));
+        SkyMatcher.Match cautious = match(frame, STARS, null, 0);
+        assertTrue(cautious == null || abs(cautious.dx - FOCAL * tan(0.025)) < 12);
         placeStars(frame, 0.025, 0.015, -0.021, 4);
         assertNotNull(match(frame, STARS, null, 0));
     }
 
-    @Test public void rejectsTwoStarsAndEvenlySpacedCollinearLights() {
+    @Test public void twoBrightStarsGiveAShiftWithoutInventingRoll() {
         byte[] frame = sky();
         placeStars(frame, 0.025, 0.015, -0.021, 2);
-        assertNull(match(frame, STARS, null, 0));
-        double[][] line = {{130, 300, 1}, {290, 300, 2}, {450, 300, 3}, {610, 300, 4}};
+        SkyMatcher.Match result = match(frame, STARS, null, 0);
+        assertEquals(2, result.seen.length);
+        assertEquals(0, result.roll, 0);
+    }
+
+    @Test public void rejectsEvenlySpacedCollinearLights() {
+        byte[] frame = sky();
+        double[][] line = {{130, 300, 1.7}, {290, 300, 2}, {450, 300, 3}, {610, 300, 4}};
         for (double[] point : line) spot(frame, point[0] + 15, point[1]);
         assertNull(match(frame, line, null, 0));
     }
@@ -156,6 +163,47 @@ public class SkyMatcherTest {
         assertNull(match(frame, STARS, prediction, 0.5));
     }
 
+    @Test public void oneBrilliantPlanetIsEnoughAndIsNotMistakenForItsNeighbor() {
+        // Jupiter stands beside Regulus and outshines it. Only one of them shows in the picture.
+        double[][] stars = {{400, 250, -2.2}, {446, 262, 1.36}, {410, 395, 0.9}};
+        byte[] frame = grainySky(48, 6);
+        spot(frame, 478, 300, 48, 170);
+        SkyMatcher.Match result = match(frame, stars, null, 0);
+        assertNotNull(result);
+        assertEquals(1, result.seen.length);
+        assertEquals("Jupiter", 0, (int) result.seen[0][0]);
+        assertEquals(78, result.dx, 1);
+        assertEquals(50, result.dy, 1);
+    }
+
+    @Test public void aLoneLightNeedsABrightObjectWithinReachAndOpenSky() {
+        byte[] frame = grainySky(48, 6);
+        spot(frame, 478, 300, 48, 170);
+        assertNull("Too faint for a phone", match(frame, new double[][]{{470, 290, 2.1}}, null, 0));
+        assertNull("Too far away", match(frame, new double[][]{{700, 290, -1.4}}, null, 0));
+        assertNull("Two equal candidates", match(frame, new double[][]{{440, 300, 0.4}, {520, 300, 0.5}}, null, 0));
+        assertNotNull(match(frame, new double[][]{{440, 300, 0.4}}, null, 0));
+        for (int y = 310; y < HEIGHT; y++) for (int x = 0; x < WIDTH; x++) set(frame, x, y, 110);
+        assertNull("A lamp above a roof", match(frame, new double[][]{{440, 300, 0.4}}, null, 0));
+    }
+
+    @Test public void grainAloneIsNeverTakenForAStar() {
+        for (int seed = 0; seed < 25; seed++) assertNull(match(grainySky(55, 7, seed), STARS, null, 0));
+    }
+
+    @Test public void recognizesTheMoonAsABurntOutGlowButNotTwoLamps() {
+        byte[] frame = grainySky(40, 4);
+        glow(frame, 530, 300);
+        SkyMatcher.Match result = match(frame, new double[0][], new double[]{480, 270, 8}, 0.99);
+        assertNotNull(result);
+        assertTrue(result.lunar);
+        assertEquals(50, result.dx, 1.5);
+        assertEquals(30, result.dy, 1.5);
+        assertNull("New Moon", match(frame, new double[0][], new double[]{480, 270, 8}, 0.05));
+        glow(frame, 430, 260);
+        assertNull(match(frame, new double[0][], new double[]{480, 270, 8}, 0.99));
+    }
+
     @Test public void rejectsInvalidFramesAndAbsentSkyFeatures() {
         assertNull(SkyMatcher.find(new byte[15], WIDTH, HEIGHT, FOCAL, STARS, null, 0));
         assertNull(SkyMatcher.find(sky(), WIDTH, HEIGHT, Double.NaN, STARS, null, 0));
@@ -184,6 +232,36 @@ public class SkyMatcherTest {
             double depth = forward * cos(yaw) - right * sin(yaw);
             right = right * cos(yaw) + forward * sin(yaw);
             spot(frame, WIDTH / 2.0 + FOCAL * right / depth, HEIGHT / 2.0 + FOCAL * down / depth);
+        }
+    }
+
+    private static byte[] grainySky(int background, double grain) { return grainySky(background, grain, 3); }
+
+    private static byte[] grainySky(int background, double grain, int seed) {
+        byte[] luma = new byte[WIDTH * HEIGHT];
+        Random random = new Random(seed);
+        for (int i = 0; i < luma.length; i++) {
+            luma[i] = (byte) max(0, min(255, round(background + grain * random.nextGaussian())));
+        }
+        return luma;
+    }
+
+    private static void spot(byte[] frame, int x, int y, int background, int signal) {
+        for (int row = -4; row <= 4; row++) {
+            for (int column = -4; column <= 4; column++) {
+                int light = (int) (signal * exp(-(row * row + column * column) / 2.5));
+                if (light > 4) set(frame, x + column, y + row, min(255, background + light));
+            }
+        }
+    }
+
+    private static void glow(byte[] frame, int x, int y) {
+        for (int row = y - 40; row <= y + 40; row++) {
+            for (int column = x - 40; column <= x + 40; column++) {
+                double radius = hypot(column - x, row - y);
+                int light = radius < 9 ? 255 : (int) (240 - 6 * (radius - 9));
+                if (light > (frame[row * WIDTH + column] & 255)) set(frame, column, row, light);
+            }
         }
     }
 

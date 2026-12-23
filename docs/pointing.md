@@ -18,25 +18,41 @@ For a centered pinhole lens, CameraPreview starts with reported sensor dimension
 
 Segments are clipped in three dimensions against the horizon, near plane and four sides of the view before perspective division. The overlay trims visible endpoints to clear each star ring. Picking snapshots the displayed IDs at finger-down, within 24 dp of a mark, label or visible segment. A nearby star gets a 10 dp advantage over a line. Candidates within 6 dp of the best score share a chooser. A drag beyond the system touch slop cancels the tap.
 
-## Moon alignment
+## Planets and the Moon
 
-The Moon's geometric topocentric position uses the leading periodic terms in Meeus, chapter 47, with sea-level diurnal parallax. It updates with the star positions and needs no connection. The overlay shows the Moon when its predicted position is above the horizon and inside the preview.
+A bright planet looks like a star that the catalog does not have, so a guide without planets points people at the wrong star. `Planets` computes Mercury to Saturn and the Sun from E. M. Standish's approximate Keplerian elements, which are good to about 0.1° until 2050. The Moon's geometric topocentric position uses the leading periodic terms in Meeus, chapter 47, with sea-level diurnal parallax. Both update with the star positions and need no connection.
 
-With AR on, choose **Align Moon** and tap the actual lunar disk in the preview. This compares the direction at the tap with the predicted position to correct heading and tilt for the current observing session. One object cannot determine rotation around the line of sight. The phone still measures that rotation. For best results, choose the Moon well above the horizon and away from directly overhead. Change the observing location, return to setup or choose **Moon Alignment** and **Reset Alignment** to clear the adjustment.
+## Alignment
+
+`SkyAlignment` keeps two kinds of error apart:
+
+- The compass turns the whole sky about the vertical. The amount changes with the direction faced, often by several degrees.
+- The lens and the gravity sensor differ by a small tilt. That tilt stays with the phone.
+
+The first is corrected in sky coordinates and the second in camera coordinates. Correcting a lens tilt in sky coordinates would line up one object and double the error on the opposite side of the sky.
+
+Every recognized object is a sighting: the phone's pose, the direction in the camera and the true direction. A small weighted least squares fit finds the turn, tilt, sideways offset and roll that explain all sightings, pulled toward no correction. A sighting counts most in the pose that gave it and less as it ages or the phone turns away. The object in view therefore lands on its mark, and earlier ones still help elsewhere. An automatic sighting expires after ten minutes. The overlay moves at up to four degrees per second, so it never jumps.
+
+With AR on, **Align** lists the bright objects near the middle of the view. Choose one and tap the real object. A tap replaces everything seen before and stays until you change the location, return to setup or choose **Reset Alignment**.
 
 ## Automatic Sky Tracking
 
-The switch in **Settings** is off by default. Enabling it allows foreground AR to request a second Camera2 stream with the same aspect as the preview. The app samples brightness up to 2.5 times per second, skips frames while busy and reduces the sampling rate on slow devices. Unsupported streams or repeated processing overruns return to ordinary preview. The app saves the preference only. The analysis buffer stays in memory and is released on exit.
+The switch in **Settings** is on by default. Foreground AR requests a second Camera2 stream with the same aspect as the preview. The app samples brightness up to 2.5 times per second, skips frames while busy and reduces the sampling rate on slow devices. Unsupported streams or repeated processing overruns return to ordinary preview. The analysis buffer stays in memory and is released on exit. Where the lens reports calibrated focus distances, the camera focuses at infinity, because autofocus hunts in the dark and blurs stars. It also allows the longest exposure that the preview offers.
 
-The matcher works in camera sensor coordinates before the display crop. It uses the orientation at capture time, including manual alignment. For unknown camera clocks it waits for 300 ms of stable orientation. It tests compact points against the angular separations of the brightest predicted stars and requires a distinct fit with at least three non-collinear matches. A lunar candidate must be near its predicted position and fit its apparent size and phase. A plain bright disk without supporting stars is insufficient. A faint crescent, blown highlights, clouds, lens distortion or city lights can prevent a match. Streetlights and windows can still fool a camera, so verify against a known object.
+The matcher works in camera sensor coordinates at capture time. For unknown camera clocks it waits for 300 ms of stable orientation. It measures the grain in each part of the picture and keeps compact spots that stand well above it. Then it tries, in this order:
 
-Three consistent samples establish a correction in the local sky frame. Corrections are limited to six degrees and ease in at up to three degrees per second. Predictions always start from sensor and manual pointing so the correction cannot compound. On losing the match the app holds the last correction for five seconds, then eases back. Starting manual alignment drops the automatic correction. After a tap the tracker can refine the new reference. Turning tracking off preserves the manual adjustment.
+1. The resolved Moon, which must fit the predicted size and phase.
+2. A pattern of at least three stars that fits their angular separations. Two fits of equal strength count as none.
+3. The burnt-out Moon: one round white blot with a halo within eight degrees of the prediction.
+4. The brightest objects alone. A dark phone picture often shows a single star. Each nearby pairing of a spot in open sky with a planet or star brighter than magnitude 1.6 gets a score. It loses points for a large shift, for a brighter object that should be in the picture and is missing, and for a brighter light that it leaves unexplained. The best pairing must win clearly.
 
-This is a local refinement. To recover from larger heading errors, calibrate the compass and use **Moon**. A ceiling fixture moves relative to the sky when the observer changes position and cannot serve as a reliable celestial reference.
+A pattern or the Moon with stars needs three frames that agree. A lone light needs five. Streetlights and aircraft near a bright star's predicted place can still fool a single picture, so verify against a known object.
+
+This is a local refinement within eight degrees. To recover from larger heading errors, calibrate the compass and use **Align**.
 
 ## Reproduce the numerical checks
 
-Run `./gradlew :app:testOfflineDebugUnitTest --tests '*SkyMathTest' --tests '*PreviewLensTest' --tests '*LunarPositionTest' --tests '*SkyMatcherTest' --tests '*SkyTrackingTest' --tests '*CameraPreviewTest'`. The independent fixtures use PyEphem 4.2.1 with pressure and elevation set to zero. The star fixtures use fixed J2000.0 coordinates and a 0.03° per-angle tolerance. The Moon fixtures use a 0.1° tolerance in angular separation. These tolerances apply to the calculations. The field protocol measures actual camera alignment, jitter and lag. [PyEphem](https://rhodesmill.org/pyephem/quick.html) · [Field protocol](performance.md)
+Run `./gradlew :app:testOfflineDebugUnitTest --tests '*SkyMathTest' --tests '*PreviewLensTest' --tests '*LunarPositionTest' --tests '*SkyMatcherTest' --tests '*SkyTrackingTest' --tests '*SkyAlignmentTest' --tests '*PlanetsTest' --tests '*CameraPreviewTest'`. The independent fixtures use PyEphem 4.2.1 with pressure and elevation set to zero. The star fixtures use fixed J2000.0 coordinates and a 0.03° per-angle tolerance. The Moon fixtures use a 0.1° tolerance in angular separation. These tolerances apply to the calculations. The field protocol measures actual camera alignment, jitter and lag. [PyEphem](https://rhodesmill.org/pyephem/quick.html) · [Field protocol](performance.md)
 
 | Star | UTC | Latitude | Longitude | Altitude | True azimuth |
 | --- | --- | ---: | ---: | ---: | ---: |
