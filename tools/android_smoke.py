@@ -367,6 +367,8 @@ def check_gps_handoff(probe_apk, sdk):
 
 
 def probe_gps(sdk, permissions):
+    with device_location(False, sdk):
+        time.sleep(2)  # Android forgets earlier fixes, so the app has to ask for a new one.
     with device_location(True, sdk):
         adb("shell", "pm", "clear", PACKAGE)
         for permission in permissions:

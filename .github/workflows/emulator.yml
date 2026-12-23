@@ -88,6 +88,8 @@ jobs:
       - name: Show the screen and logs after a failure
         if: failure()
         run: |
-          adb exec-out cat /data/local/tmp/stargazer-window.xml | tail -c 6000 || true
-          adb logcat -d | grep -E 'AndroidRuntime|CameraService|stargazer' | tail -80 || true
+          adb exec-out cat /data/local/tmp/stargazer-window.xml | tail -c 4000 || true
+          adb logcat -d | grep -vE 'AccessibilityNodeInfoDumper|uiautomator' \
+            | grep -E 'FATAL|AndroidRuntime: +(at|Caused|java)|CameraService|MediaPlayer|NuPlayer|Extractor|MediaCodec|OMX|stargazer' \
+            | cut -c1-240 | tail -120 || true
           tail -25 "$RUNNER_TEMP/emulator.log" || true
