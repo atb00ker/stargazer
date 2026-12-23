@@ -5,6 +5,7 @@ from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 import hashlib
 import io
+from itertools import islice
 import json
 from pathlib import Path
 import re
@@ -17,6 +18,13 @@ ASSETS = Path(__file__).resolve().parents[1] / "app/src/main/assets"
 AUDIO = ASSETS.parents[1] / "offline/assets/narration"
 MODEL = "6f52a751e2349abe7a76735eb09dc1875298c77ea2342ffd2fef79ff81b87f22"
 CONFIG = "141d612cc0a95ed7efc1ca936b845c2364967f2e9217c5dbfcf69fc4d6c65860"
+
+CRC = []
+for value in range(256):
+    value <<= 24
+    for _ in range(8):
+        value = value << 1 ^ (0x104C11DB7 if value >> 31 else 0)
+    CRC.append(value)
 
 
 @dataclass(frozen=True)
@@ -80,6 +88,66 @@ def matches_recording(path, story):
     return recording.startswith(b"OggS") and signature(story.body).encode("ascii") in recording
 
 
+def checksum(page):
+    crc = 0
+    for byte in page:
+        crc = (crc << 8 & 0xFFFFFFFF) ^ CRC[crc >> 24 ^ byte]
+    return crc
+
+
+def pages(recording):
+    """Yield the header, packets and segment sizes of each Ogg page."""
+    start = 0
+    while start < len(recording):
+        require(recording[start:start + 4] == b"OggS", "Damaged Ogg page")
+        body = start + 27 + recording[start + 26]
+        sizes = recording[start + 27:body]
+        end = body + sum(sizes)
+        yield recording[start:start + 27], sizes, recording[body:end]
+        start = end
+
+
+def packets(sizes, body):
+    require(max(sizes) < 255, "An audio packet spans several segments")
+    start = 0
+    for size in sizes:
+        yield body[start:start + size]
+        start += size
+
+
+def is_plain(recording):
+    return all(packet[0] & 3 == 0 for _, sizes, body in islice(pages(recording), 2, None)
+               for packet in packets(sizes, body))
+
+
+def plain_packet(packet):
+    if packet[0] & 3 == 0:
+        return packet
+    require(packet[0] & 3 == 3 and packet[1] & 63 == 1, "Expected one frame in each audio packet")
+    start, padding = 2, 0
+    if packet[1] & 64:
+        while packet[start] == 255:
+            padding += 254
+            start += 1
+        padding += packet[start]
+        start += 1
+    return bytes([packet[0] & 252]) + packet[start:len(packet) - padding]
+
+
+def plain_recording(recording):
+    """Store each frame without padding: Android 8 and 9 misread the frame count of padded packets."""
+    output = bytearray()
+    for index, (header, sizes, body) in enumerate(pages(recording)):
+        if index >= 2:
+            plain = [plain_packet(packet) for packet in packets(sizes, body)]
+            sizes, body = bytes(map(len, plain)), b"".join(plain)
+        page = bytearray(header + sizes + body)
+        page[22:26] = bytes(4)
+        page[22:26] = checksum(page).to_bytes(4, "little")
+        output += page
+    return bytes(output)
+
+
 def initialize_voice(model):
     import onnxruntime as ort
     from piper_tts import PiperVoice
@@ -117,6 +185,7 @@ def render_story(task):
         "-c:a", "libopus", "-application", "voip", "-b:a", "16k", "-vbr", "off",
         "-metadata", f"transcript={signature(story.body)}", str(output),
     ], input=speech.getvalue(), check=True)
+    output.write_bytes(plain_recording(output.read_bytes()))
     output.replace(AUDIO / output.name)
 
 
@@ -146,6 +215,7 @@ def validate(entries, quick=False):
     for key, story in entries.items():
         path = AUDIO / f"{key}.ogg"
         require(matches_recording(path, story), f"Missing or stale narration: {key}")
+        require(is_plain(path.read_bytes()), f"Narration that Android 8 cannot play: {key}")
         size += path.stat().st_size
         if quick:
             continue
@@ -169,7 +239,7 @@ def validate(entries, quick=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", type=Path, help="Render missing or changed transcripts using the local Piper model")
-    parser.add_argument("--quick", action="store_true", help="Check coverage and transcript tags without FFmpeg")
+    parser.add_argument("--quick", action="store_true", help="Check coverage, transcript tags and packet layout without FFmpeg")
     parser.add_argument("--jobs", type=int, default=1, help="Number of parallel synthesis processes")
     options = parser.parse_args()
     if options.jobs < 1:

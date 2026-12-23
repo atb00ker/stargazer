@@ -1,0 +1,95 @@
+name: Emulator
+# Walks through the app on the oldest and newest supported Android versions.
+# Runs when the check itself changes. Start it by hand before a release or after camera and layout work.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/emulator.yml
+      - tools/android_smoke.py
+permissions:
+  contents: read
+concurrency:
+  group: emulator-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  walkthrough:
+    name: Android API ${{ matrix.api }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [26, 35]
+    env:
+      API: ${{ matrix.api }}
+      IMAGE: system-images;android-${{ matrix.api }};default;x86_64
+    steps:
+      - name: Match the repository object format
+        run: |
+          if [[ ${#GITHUB_SHA} -eq 64 ]]; then
+            echo 'GIT_DEFAULT_HASH=sha256' >> "$GITHUB_ENV"
+          fi
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android SDK
+        run: |
+          sdk_dir="$RUNNER_TEMP/android-sdk"
+          download="$RUNNER_TEMP/android-command-line-tools.zip"
+          curl --fail --silent --show-error --location --retry 2 \
+            https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip \
+            --output "$download"
+          echo "7ec965280a073311c339e571cd5de778b9975026cfcbe79f2b1cdcb1e15317ee  $download" | sha256sum --check
+          unzip -q "$download" -d "$sdk_dir"
+          sdkmanager="$sdk_dir/cmdline-tools/bin/sdkmanager"
+          yes | "$sdkmanager" --sdk_root="$sdk_dir" --licenses > /dev/null
+          "$sdkmanager" --sdk_root="$sdk_dir" 'platforms;android-35' 'build-tools;35.0.0' \
+            emulator platform-tools "$IMAGE" > /dev/null
+          {
+            echo "ANDROID_HOME=$sdk_dir"
+            echo "ANDROID_AVD_HOME=$RUNNER_TEMP/avds"
+          } >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/avds"
+          echo "$sdk_dir/platform-tools" >> "$GITHUB_PATH"
+          echo "$sdk_dir/emulator" >> "$GITHUB_PATH"
+      - run: env -u ANDROID_SDK_ROOT ./gradlew --no-daemon assembleOfflineDebug assembleOfflineDebugAndroidTest
+      - name: Start the emulator
+        run: |
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          sudo chown "$USER" /dev/kvm
+          printf 'no\n' | "$ANDROID_HOME/cmdline-tools/bin/avdmanager" create avd --name stargazer --package "$IMAGE"
+          config="$ANDROID_AVD_HOME/stargazer.avd/config.ini"
+          sed -i -e "s|^image.sysdir.1=.*|image.sysdir.1=${IMAGE//;//}/|" -e '/^hw.mainKeys/d' "$config"
+          echo 'hw.mainKeys=no' >> "$config"
+          adb start-server
+          nohup emulator -avd stargazer -no-window -no-metrics -no-snapshot -no-boot-anim -memory 2048 -cores 2 \
+            -gpu swiftshader_indirect -feature -Vulkan -accel on -camera-back emulated -camera-front none \
+            -skin 540x960 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          for _ in {1..60}; do
+            if [[ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 4
+          done
+          # API 26 only lets root change the airplane and permission state that the walkthrough needs.
+          if [[ "$API" == 26 ]]; then adb root; adb wait-for-device; fi
+          adb shell locksettings set-disabled true
+          adb shell wm dismiss-keyguard
+      - name: Walk through the app
+        run: |
+          set -o pipefail
+          python3 -u tools/android_smoke.py app/build/outputs/apk/offline/debug/app-offline-debug.apk \
+            --gps-probe app/build/outputs/apk/androidTest/offline/debug/app-offline-debug-androidTest.apk \
+            | tee "$RUNNER_TEMP/walkthrough.txt"
+          grep -E 'passed|Cold start|controls have' "$RUNNER_TEMP/walkthrough.txt" >> "$GITHUB_STEP_SUMMARY"
+      - name: Show the screen and logs after a failure
+        if: failure()
+        run: |
+          adb exec-out cat /data/local/tmp/stargazer-window.xml | tail -c 4000 || true
+          adb logcat -d | grep -vE 'AccessibilityNodeInfoDumper|uiautomator' \
+            | grep -E 'FATAL|AndroidRuntime: +(at|Caused|java)|CameraService|MediaPlayer|NuPlayer|Extractor|MediaCodec|OMX|stargazer' \
+            | cut -c1-240 | tail -120 || true
+          tail -25 "$RUNNER_TEMP/emulator.log" || true

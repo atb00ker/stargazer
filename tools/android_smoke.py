@@ -77,6 +77,153 @@ def check_camera_controls(button):
     print("Camera controls passed spacing, tap-to-reveal and Back checks.")
 
 
+def audit(screen):
+    """Every enabled control needs a spoken label and a 48 dp touch target."""
+    tree = None
+    while tree is None:
+        tree = window()
+    density = int(re.findall(r"\d+", adb("shell", "wm", "density"))[-1])
+    minimum = 48 * density // 160 - 1
+    parents = {child: parent for parent in tree.iter() for child in parent}
+    checked = 0
+    for node in tree.iter("node"):
+        if node.get("clickable") != "true" or node.get("enabled") != "true" or node.get("package") != PACKAGE:
+            continue
+        label = next((part.get(attribute) for part in node.iter("node") for attribute in ("content-desc", "text")
+                      if part.get(attribute)), "")
+        assert label, f"Unlabelled control on {screen}: {ET.tostring(node)[:300]}"
+        left, top, right, bottom = bounds(node)
+        assert right - left >= minimum, f"Narrow control on {screen}: {label}"
+        clipped = False
+        parent = parents.get(node)
+        while parent is not None and parent.get("bounds"):
+            if parent.get("scrollable") == "true":
+                clipped = top <= bounds(parent)[1] or bottom >= bounds(parent)[3]
+            parent = parents.get(parent)
+        assert clipped or bottom - top >= minimum, f"Short control on {screen}: {label}"
+        checked += 1
+    assert checked, f"No controls found on {screen}"
+    print(f"{screen}: {checked} controls have labels and 48 dp targets.")
+
+
+def camera_events(kind):
+    return sum(re.search(rf"\b{kind} device", line) is not None and PACKAGE in line
+               for line in adb("shell", "dumpsys", "media.camera").splitlines())
+
+
+def toggle_ar(button, times):
+    """Start and end with AR off. The camera must stay connected throughout."""
+    before = camera_events("CONNECT")
+    assert before, "The camera service did not record this app"
+    for _ in range(times):
+        find("AR Off", tap=True, view_class=button)
+        find("AR On", tap=True, view_class=button)
+    find("AR Off", view_class=button)
+    assert camera_events("CONNECT") == before, "Switching AR reopened the camera"
+
+
+def check_camera_lifecycle(button):
+    toggle_ar(button, 4)
+    adb("shell", "settings", "put", "system", "accelerometer_rotation", "0")
+    try:
+        for rotation in ("1", "3", "0"):
+            adb("shell", "settings", "put", "system", "user_rotation", rotation)
+            time.sleep(2)
+            left, top, right, bottom = bounds(find("Settings", view_class=button))
+            screen = bounds(window().find("node"))
+            assert (screen[2] > screen[3]) == (rotation != "0"), "The screen did not rotate"
+            assert right <= screen[2] and bottom <= screen[3], "Rotation pushed the controls off screen"
+    finally:
+        adb("shell", "settings", "put", "system", "user_rotation", "0")
+    adb("shell", "input", "keyevent", "223")
+    try:
+        time.sleep(3)
+        assert camera_events("DISCONNECT") == camera_events("CONNECT"), "The camera stayed open on a locked phone"
+    finally:
+        adb("shell", "input", "keyevent", "224")
+        adb("shell", "wm", "dismiss-keyguard")
+    find("AR Off", view_class=button)
+    adb("shell", "pm", "revoke", PACKAGE, "android.permission.CAMERA")
+    adb("shell", "am", "start", "-W", "-n", ACTIVITY)
+    find("Allow Camera", view_class=button)
+    adb("shell", "pm", "grant", PACKAGE, "android.permission.CAMERA")
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "am", "start", "-W", "-n", ACTIVITY)
+    find("AR Off", view_class=button)
+    print("Camera passed AR switching, rotation, lock and permission removal.")
+
+
+def check_large_text(button):
+    adb("shell", "settings", "put", "system", "font_scale", "1.3")
+    try:
+        adb("shell", "am", "force-stop", PACKAGE)
+        adb("shell", "am", "start", "-W", "-n", ACTIVITY)
+        find("AR Off", view_class=button)
+        audit("Camera with large text")
+        find("Settings", tap=True, view_class=button)
+        find("Automatic Sky Tracking")
+        audit("Settings with large text")
+        find("Field Guide", tap=True)
+        find("Find a constellation or star")
+        audit("Field Guide with large text")
+    finally:
+        adb("shell", "settings", "put", "system", "font_scale", "1.0")
+
+
+def texts():
+    tree = window()
+    return [] if tree is None else [node.get("text") for node in tree.iter("node") if node.get("text")]
+
+
+def check_sky_taps(button):
+    """Hold the virtual phone upright, so the upper half of the screen looks at the sky."""
+    adb("emu", "sensor", "set", "acceleration", "0:9.81:0")
+    adb("emu", "sensor", "set", "magnetic-field", "0:-40:-30")
+    find("AR Off", tap=True, view_class=button)
+    time.sleep(4)
+    print("Sky status:", texts())
+    _, _, width, height = bounds(window().find("node"))
+    found = None
+    for x, y in ((x, y) for y in range(20, 46, 5) for x in range(15, 90, 14)):
+        adb("shell", "input", "tap", str(width * x // 100), str(height * y // 100))
+        shown = texts()
+        if "Identify" in shown:
+            back()
+        elif "Read Entry" in shown:
+            found = shown[shown.index("Read Entry") - 2]
+            break
+    assert found, "No star or constellation could be selected"
+    audit("Selected object")
+    adb("emu", "sensor", "set", "magnetic-field", "15:-40:-26")
+    time.sleep(2)
+    assert found in texts(), "Turning the phone changed the selection"
+    find("Read Entry", tap=True, view_class=button)
+    assert find(found) is not None
+    find("Back", tap=True, view_class=button)
+    find("AR On", tap=True, view_class=button)
+    find("AR Off", view_class=button)
+    assert "Read Entry" not in texts(), "A selection stayed on screen with AR off"
+    find("AR Off", tap=True, view_class=button)
+    adb("emu", "sensor", "set", "acceleration", "0:0:9.81")
+    adb("emu", "sensor", "set", "magnetic-field", "0:20:-40")
+    time.sleep(4)
+    adb("shell", "input", "tap", str(width // 2), str(height * 35 // 100))
+    assert "Read Entry" not in texts(), "The ground was selectable"
+    find("AR On", tap=True, view_class=button)
+    print(f"Sky taps passed. Selected {found}, turned, read its entry and returned.")
+
+
+def report_startup(apk):
+    times = []
+    for _ in range(5):
+        adb("shell", "am", "force-stop", PACKAGE)
+        time.sleep(1)
+        launch = adb("shell", "am", "start", "-W", "-n", ACTIVITY)
+        times.append(int(re.search(r"TotalTime: (\d+)", launch)[1]))
+    size = Path(apk).stat().st_size / 1_000_000
+    print(f"APK {size:.1f} MB. Cold start on this emulator: median {sorted(times)[2]} ms of {times}.")
+
+
 def timestamp(label):
     seconds = 0
     for unit in find(label).get("text").split(":"):
@@ -89,8 +236,28 @@ def seek_position(slider, fraction):
     return str(round(left + fraction * (right - left))), str((top + bottom) // 2)
 
 
+def wait_for_playback():
+    for _ in range(20):
+        if re.search(r"PlaybackState \{state=(PLAYING\()?3", adb("shell", "dumpsys", "media_session")):
+            return
+        time.sleep(0.5)
+    raise AssertionError("The story is not playing")
+
+
+def check_playing(button):
+    """Check that a story plays, then return its elapsed time and let it continue."""
+    wait_for_playback()
+    # The screen can only be read reliably while the slider is still.
+    adb("shell", "input", "keyevent", "127")  # KEYCODE_MEDIA_PAUSE
+    find("Resume Story", view_class=button)
+    elapsed = timestamp("Elapsed Time")
+    find("Resume Story", tap=True, view_class=button)
+    wait_for_playback()
+    return elapsed
+
+
 def check_background_narration(button, title):
-    before = timestamp("Elapsed Time")
+    before = check_playing(button)
     adb("shell", "input", "keyevent", "223")  # KEYCODE_SLEEP
     try:
         time.sleep(5)
@@ -100,21 +267,18 @@ def check_background_narration(button, title):
     finally:
         adb("shell", "input", "keyevent", "224")  # KEYCODE_WAKEUP
         adb("shell", "wm", "dismiss-keyguard")
-    find("Pause Story", view_class=button)
-    after_lock = timestamp("Elapsed Time")
+    after_lock = check_playing(button)
     assert after_lock >= before + 4, "Narration did not advance with the screen off"
     adb("shell", "input", "keyevent", "3")
     time.sleep(5)
     adb("shell", "am", "start", "-W", "-n", ACTIVITY)
-    find("Pause Story", view_class=button)
-    after_home = timestamp("Elapsed Time")
+    after_home = check_playing(button)
     assert after_home >= after_lock + 4, "Narration did not advance on Home"
     back()
     time.sleep(5)
     find(title, tap=True, scroll=True)
-    find("Pause Story", view_class=button)
-    assert timestamp("Elapsed Time") >= after_home + 4, "Leaving the story stopped narration"
-    adb("shell", "cmd", "media_session", "dispatch", "pause")
+    assert check_playing(button) >= after_home + 4, "Leaving the story stopped narration"
+    adb("shell", "input", "keyevent", "127")  # KEYCODE_MEDIA_PAUSE
     find("Resume Story", view_class=button)
     service = adb("shell", "dumpsys", "activity", "services", PACKAGE)
     assert "isForeground=true" not in service, "Paused narration left the foreground service running"
@@ -148,8 +312,7 @@ def check_narration(button, title, streaming=False, retry=False):
         before_play = timestamp("Elapsed Time")
         assert 0.17 < before_play / duration < 0.36
         find("Resume Story", tap=True, view_class=button)
-        find("Pause Story", view_class=button)
-        assert timestamp("Elapsed Time") >= before_play - 1
+        assert check_playing(button) >= before_play - 1
     adb("shell", "input", "swipe", *seek_position(slider, 0.27), *seek_position(slider, 0.53), "600")
     left, top, right, bottom = bounds(play)
     adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
@@ -158,7 +321,6 @@ def check_narration(button, title, streaming=False, retry=False):
     adb("shell", "input", "swipe", *seek_position(slider, 0.54), *seek_position(slider, 0.74), "600")
     assert 0.65 < timestamp("Elapsed Time") / duration < 0.84
     find("Resume Story", tap=True, view_class=button)
-    find("Pause Story", view_class=button)
     check_background_narration(button, title)
 
 
@@ -178,11 +340,16 @@ def device_location(enabled, sdk):
         old = adb("shell", "cmd", "location", "is-location-enabled")
         command = ("shell", "cmd", "location", "set-location-enabled")
         mode = "true" if enabled else "false"
+    elif sdk < 28:
+        providers = adb("shell", "settings", "get", "secure", "location_providers_allowed").split(",")
+        old = "+gps" if "gps" in providers else "-gps"
+        command = ("shell", "settings", "put", "secure", "location_providers_allowed")
+        mode = "+gps" if enabled else "-gps"
     else:
         old = adb("shell", "settings", "get", "secure", "location_mode")
         command = ("shell", "settings", "put", "secure", "location_mode")
         mode = "3" if enabled else "0"
-    if old not in {"true", "false", "0", "1", "2", "3"}:
+    if old not in {"true", "false", "+gps", "-gps", "0", "1", "2", "3"}:
         raise AssertionError(f"Unexpected Android location state: {old}")
     adb(*command, mode)
     try:
@@ -213,10 +380,18 @@ def check_disabled_location(button, sdk):
 
 
 def check_gps_handoff(probe_apk, sdk):
+    adb("install", "--no-streaming", "-r", probe_apk)
+    probe_gps(sdk, ("CAMERA", "ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION"))
+    if sdk >= 31:
+        probe_gps(sdk, ("CAMERA", "ACCESS_COARSE_LOCATION"))
+
+
+def probe_gps(sdk, permissions):
+    with device_location(False, sdk):
+        time.sleep(2)  # Android forgets earlier fixes, so the app has to ask for a new one.
     with device_location(True, sdk):
         adb("shell", "pm", "clear", PACKAGE)
-        adb("install", "--no-streaming", "-r", probe_apk)
-        for permission in ("CAMERA", "ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION"):
+        for permission in permissions:
             adb("shell", "pm", "grant", PACKAGE, "android.permission." + permission)
         adb("shell", "appops", "set", PACKAGE, "android:mock_location", "allow")
         try:
@@ -252,13 +427,17 @@ def main(apk, gps_probe_apk=None, streaming=False, retry=False):
     sdk = int(adb("shell", "getprop", "ro.build.version.sdk"))
     button = "android.widget.Button"
     find("Allow Camera", view_class=button)
+    audit("Setup")
     find("Field Guide", tap=True, view_class=button)
     find("Find a constellation or star")
+    audit("Field Guide")
     back()
     check_disabled_location(button, sdk)
     find("Choose Location", tap=True, view_class=button)
     find("Search for a city", tap=True)
     adb("shell", "input", "text", "Tokyo")
+    find("Tokyo,")
+    audit("Observing Location")
     find("Tokyo,", tap=True)
     find("Tokyo,")
     find("Allow Camera", tap=True, view_class=button)
@@ -267,7 +446,12 @@ def main(apk, gps_probe_apk=None, streaming=False, retry=False):
     else:
         find("Allow", tap=True, view_class=button)
     find("AR off")
+    audit("Camera")
+    report_startup(apk)
+    check_camera_lifecycle(button)
+    check_sky_taps(button)
     find("Settings", tap=True, view_class=button)
+    audit("Settings")
     assert find("Automatic Sky Tracking").get("checked") == "false"
     find("Location", tap=True, view_class=button)
     find("Tokyo,")
@@ -284,6 +468,7 @@ def main(apk, gps_probe_apk=None, streaming=False, retry=False):
     back()
     time.sleep(2)
     find("AR On", tap=True, view_class=button)
+    toggle_ar(button, 2)
     adb("shell", "am", "force-stop", PACKAGE)
     adb("shell", "am", "start", "-W", "-n", ACTIVITY)
     find("AR Off", tap=True, view_class=button)
@@ -292,9 +477,14 @@ def main(apk, gps_probe_apk=None, streaming=False, retry=False):
     assert find("Automatic Sky Tracking").get("checked") == "false"
     find("Field guide", tap=True)
     find("Find a constellation or star", tap=True)
+    adb("shell", "input", "text", "Big%sDipper")
+    find("Ursa Major", view_class="android.widget.TextView")
+    find("Clear Search", tap=True, view_class=button)
+    find("Find a constellation or star", tap=True)
     adb("shell", "input", "text", "Orion")
     find("Orion", tap=True, view_class="android.widget.TextView")
     find("Line figure of Orion")
+    audit("Constellation entry")
     story_table = Path(__file__).resolve().parents[1] / "app/src/main/assets/stories.tsv"
     stories = [row.split("\t") for row in story_table.read_text(encoding="utf-8").splitlines()
                if row.startswith("Ori\t")]
@@ -326,6 +516,8 @@ def main(apk, gps_probe_apk=None, streaming=False, retry=False):
     permissions = adb("shell", "dumpsys", "package", PACKAGE)
     if ("android.permission.INTERNET" in permissions) != streaming:
         raise AssertionError("The APK has an unexpected Internet permission for its edition")
+    find("Open Camera", tap=True, view_class=button)
+    check_large_text(button)
     if gps_probe_apk:
         check_gps_handoff(gps_probe_apk, sdk)
     print("Setup, automatic camera entry, guide navigation and narration scrubbing passed.")

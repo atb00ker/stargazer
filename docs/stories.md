@@ -16,7 +16,7 @@ Audio is generated locally with [Piper](https://github.com/OHF-Voice/piper1-gpl)
 
 ## Verify or regenerate
 
-From the repository root, run `python3 tools/stories.py` with FFmpeg and ffprobe on the path. This offline check compares IDs with the sky catalog, verifies distinct multi-paragraph entries and source links, inspects codec and timing, decodes every file, rejects silence and checks a SHA-256 digest of each transcript stored as an audio tag. A transcript edit requires a fresh recording. CI uses `--quick` to verify coverage and transcript tags without unpacking audio. These checks cannot judge pronunciation.
+From the repository root, run `python3 tools/stories.py` with FFmpeg and ffprobe on the path. This offline check compares IDs with the sky catalog, verifies distinct multi-paragraph entries and source links, inspects codec and timing, decodes every file, rejects silence and checks a SHA-256 digest of each transcript stored as an audio tag. A transcript edit requires a fresh recording. CI uses `--quick` to verify coverage, transcript tags and packet layout without decoding audio. These checks cannot judge pronunciation.
 
 Regeneration requires Python 3.12, FFmpeg with libopus and the two matching voice files. The following commands use an isolated temporary environment. Only regeneration needs package and voice downloads.
 
@@ -32,4 +32,4 @@ done
 "$voice/env/bin/python" tools/stories.py --model "$voice/en_US-ljspeech-medium.onnx" --jobs 4
 ```
 
-The generator verifies both model file digests, reuses recordings whose transcript tags match, inserts a 160 ms sentence pause and encodes mono Ogg Opus at 16 kbit/s with FFmpeg. The original build used FFmpeg 7.1.5. Speech synthesis includes randomness, so recreating a reading may change its timing and bytes. Check listening quality when regenerating recordings.
+The generator verifies both model file digests, reuses recordings whose transcript tags match, inserts a 160 ms sentence pause and encodes mono Ogg Opus at 16 kbit/s with FFmpeg. It then stores each audio frame without the encoder's padding, because the media service of Android 8 and 9 misreads the frame count of padded packets and stops. The sound is unchanged. The original build used FFmpeg 7.1.5. Speech synthesis includes randomness, so recreating a reading may change its timing and bytes. Check listening quality when regenerating recordings.

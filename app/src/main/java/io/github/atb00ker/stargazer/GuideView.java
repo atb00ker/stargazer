@@ -225,7 +225,7 @@ final class GuideView extends LinearLayout {
         summary.setPadding(0, activity.dp(16), 0, activity.dp(6));
         summary.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
         column.addView(summary, new LayoutParams(-1, -2));
-        TextView empty = activity.text("Try another name, abbreviation or HIP number.", 16);
+        TextView empty = activity.text("Try another name, a designation such as Alpha Orionis or a HIP number.", 16);
         empty.setGravity(Gravity.CENTER);
         empty.setTextColor(MUTED);
         empty.setVisibility(GONE);
@@ -307,10 +307,8 @@ final class GuideView extends LinearLayout {
                 preview.addView(new Diagram(activity, catalog, item));
             } else {
                 Catalog.Star star = catalog.starIndex.get(Integer.parseInt(id));
-                String designation = "HIP " + star.hip;
                 String pattern = catalog.constellationIndex.get(star.abbreviation).latin;
-                String identification = star.name.equals(designation) ? pattern : pattern + " · " + designation;
-                detail.setText(identification);
+                detail.setText(joined(pattern, star.identification()));
                 ImageView symbol = new ImageView(activity);
                 symbol.setScaleType(ImageView.ScaleType.CENTER);
                 symbol.setImageDrawable(Ui.icon(activity, "star", ACCENT, 24));
@@ -320,24 +318,16 @@ final class GuideView extends LinearLayout {
         }
     }
 
+    private static String joined(String first, String second) {
+        return first.isEmpty() ? second : second.isEmpty() ? first : first + " · " + second;
+    }
+
     private void filter(String text, ArrayAdapter<String> labels, TextView summary) {
-        String query = text.trim().toLowerCase(Locale.ROOT);
         labels.setNotifyOnChange(false);
         labels.clear();
-        for (Catalog.Constellation item : catalog.constellations) {
-            if ((item.latin + " " + item.name + " " + item.abbreviation).toLowerCase(Locale.ROOT).contains(query)) {
-                labels.add(item.abbreviation);
-            }
-        }
-        if (!query.isEmpty()) {
-            for (Catalog.Star star : catalog.stars) {
-                if ((star.name + " HIP " + star.hip).toLowerCase(Locale.ROOT).contains(query)) {
-                    labels.add(Integer.toString(star.hip));
-                }
-            }
-        }
+        labels.addAll(catalog.search(text));
         int count = labels.getCount();
-        String result = query.isEmpty() ? count + " constellations" :
+        String result = text.trim().isEmpty() ? count + " constellations" :
                 count == 0 ? "No matches" : count == 1 ? "1 match" : count + " matches";
         summary.setText(result);
         labels.notifyDataSetChanged();
@@ -384,7 +374,7 @@ final class GuideView extends LinearLayout {
         } else {
             Catalog.Star star = catalog.starIndex.get(Integer.parseInt(id));
             String pattern = catalog.constellationIndex.get(star.abbreviation).latin;
-            subtitle(article, star.name.equals("HIP " + star.hip) ? pattern : pattern + " · HIP " + star.hip);
+            subtitle(article, joined(pattern, star.identification()));
             paragraph(article, catalog.entryText(activity.getAssets(), id), 17);
             link(article, star.abbreviation);
         }
@@ -597,7 +587,7 @@ final class GuideView extends LinearLayout {
         if (!catalog.constellationIndex.containsKey(id)) {
             Catalog.Star star = catalog.starIndex.get(Integer.parseInt(id));
             String magnitude = String.format(Locale.getDefault(), "Apparent Magnitude %.1f", star.magnitude);
-            row.detail.setText(star.name.equals("HIP " + star.hip) ? magnitude : "HIP " + star.hip + " · " + magnitude);
+            row.detail.setText(joined(star.identification(), magnitude));
         }
         row.preview.setBackground(activity.panel(INK, 12));
         row.setPadding(activity.dp(10), activity.dp(9), activity.dp(12), activity.dp(9));

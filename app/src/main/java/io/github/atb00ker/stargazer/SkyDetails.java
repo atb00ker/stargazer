@@ -28,8 +28,8 @@ final class SkyDetails {
             detail = constellation.name + " · " + constellation.abbreviation;
         } else {
             Catalog.Star star = catalog.starIndex.get(Integer.parseInt(id));
-            String hip = "HIP " + star.hip;
-            detail = (hip.equals(star.name) ? "" : hip + " · ")
+            String identification = star.identification();
+            detail = (identification.isEmpty() ? "" : identification + " · ")
                     + catalog.constellationIndex.get(star.abbreviation).latin
                     + String.format(Locale.ROOT, " · Mag %.2f", star.magnitude);
         }

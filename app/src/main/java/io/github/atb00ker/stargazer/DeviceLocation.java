@@ -80,9 +80,10 @@ final class DeviceLocation {
             result.found(cached);
             return;
         }
-        boolean listeningGps = precise && enabled(LocationManager.GPS_PROVIDER);
+        // From Android 12, GPS also serves apps with approximate access, with a coarsened position.
+        boolean listeningGps = (precise || Build.VERSION.SDK_INT >= 31) && enabled(LocationManager.GPS_PROVIDER);
         if (!listeningGps) {
-            result.status(precise ? "GPS is unavailable. Choose a nearby city."
+            result.status(precise || Build.VERSION.SDK_INT >= 31 ? "GPS is unavailable. Choose a nearby city."
                     : "Android has no recent approximate fix. Choose a city or allow precise location in Settings.", false);
             return;
         }

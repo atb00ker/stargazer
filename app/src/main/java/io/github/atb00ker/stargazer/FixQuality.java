@@ -11,5 +11,11 @@ final class FixQuality {
                 && timestamp > 0 && timestamp <= now && now - timestamp <= MAX_AGE;
     }
 
+    /** How long ago a device fix was taken, once the observer may have moved on. Empty for a recent fix. */
+    static String age(long timestamp, long now) {
+        long hours = (now - timestamp) / (60 * 60 * 1_000_000_000L);
+        return hours < 1 ? "" : hours == 1 ? "1 hour ago" : hours + " hours ago";
+    }
+
     private FixQuality() { }
 }
