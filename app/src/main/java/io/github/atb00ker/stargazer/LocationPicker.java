@@ -132,6 +132,7 @@ final class LocationPicker extends Dialog {
         setContentView(stage);
         Window window = getWindow();
         window.setLayout(-1, -1);
+        activity.dress(window);
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         window.setStatusBarColor(MainActivity.INK);
         window.setNavigationBarColor(MainActivity.INK);

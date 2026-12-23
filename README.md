@@ -23,7 +23,9 @@ Hold the phone steady with the Moon, a planet or a bright star in view. After ab
 
 Open **Settings** in the camera bar to change **Location**, browse the **Field Guide** or turn off **Automatic Sky Tracking** to save battery. Settings also names the object that the camera last recognized.
 
-Use the down arrow in the camera bar to hide the controls. Tap the sky to show them again.
+The camera fills the screen. The bar at the top shows the time and, with AR on, the direction and height that the phone points at. Use the down arrow in the camera bar to hide the controls and keep only that bar. Tap the sky to show them again.
+
+The moon button in the top bar turns on **Night Mode**. The whole app becomes dim red, so your eyes stay used to the dark. Lower the screen brightness as well.
 
 The phone predicts where stars are from the clock, location and sensors. Clouds, city lights and a phone camera's sensitivity can hide real stars. The [pointing notes](docs/pointing.md) explain alignment limits and recovery.
 

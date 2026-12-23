@@ -1,6 +1,7 @@
 """Exercise a fresh install on a disposable Android emulator."""
 import argparse
 from contextlib import contextmanager
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -52,6 +53,31 @@ def find(label, tap=False, view_class=None, scroll=False, attempts=5):
     raise AssertionError(f"Missing screen text: {label}")
 
 
+def picture(name):
+    """Keep a screenshot when a folder for them is given, because asserts cannot judge a drawing."""
+    folder = os.environ.get("SCREENSHOTS")
+    if folder:
+        Path(folder).mkdir(parents=True, exist_ok=True)
+        (Path(folder) / f"{name}.png").write_bytes(
+            subprocess.check_output(["adb", "-e", "exec-out", "screencap", "-p"], timeout=35))
+
+
+def check_night_mode(button):
+    picture("camera")
+    find("Turn On Night Mode", tap=True, view_class=button)
+    find("Turn Off Night Mode", view_class=button)
+    picture("night")
+    find("Settings", tap=True, view_class=button)
+    find("Automatic Sky Tracking")
+    picture("night-settings")
+    back()
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "am", "start", "-W", "-n", ACTIVITY)
+    find("Turn Off Night Mode", tap=True, view_class=button)
+    find("Turn On Night Mode", view_class=button)
+    print("Night mode passed switching and restart.")
+
+
 def back():
     adb("shell", "input", "keyevent", "4")
 
@@ -94,11 +120,12 @@ def audit(screen):
         assert label, f"Unlabelled control on {screen}: {ET.tostring(node)[:300]}"
         left, top, right, bottom = bounds(node)
         assert right - left >= minimum, f"Narrow control on {screen}: {label}"
-        clipped = False
+        # Android 8 leaves the hidden navigation bar out of the screen that it reports.
+        clipped = bottom == bounds(tree.find("node"))[3]
         parent = parents.get(node)
         while parent is not None and parent.get("bounds"):
             if parent.get("scrollable") == "true":
-                clipped = top <= bounds(parent)[1] or bottom >= bounds(parent)[3]
+                clipped = clipped or top <= bounds(parent)[1] or bottom >= bounds(parent)[3]
             parent = parents.get(parent)
         assert clipped or bottom - top >= minimum, f"Short control on {screen}: {label}"
         checked += 1
@@ -182,6 +209,8 @@ def check_sky_taps(button):
     find("AR Off", tap=True, view_class=button)
     time.sleep(4)
     print("Sky status:", texts())
+    find("Pointing ")
+    picture("sky")
     _, _, width, height = bounds(window().find("node"))
     found = None
     for x, y in ((x, y) for y in range(20, 46, 5) for x in range(15, 90, 14)):
@@ -420,6 +449,8 @@ def main(apk, gps_probe_apk=None, streaming=False, retry=False):
     adb("install", "--no-streaming", "-r", apk)
     adb("shell", "pm", "clear", PACKAGE)
     adb("shell", "input", "keyevent", "82")
+    # Android explains full screen once, in a window above the app.
+    adb("shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed")
     startup = adb("shell", "am", "start", "-W", "-n", ACTIVITY)
     if "Status: ok" not in startup:
         raise AssertionError(startup)
@@ -448,6 +479,7 @@ def main(apk, gps_probe_apk=None, streaming=False, retry=False):
     find("AR off")
     audit("Camera")
     report_startup(apk)
+    check_night_mode(button)
     check_camera_lifecycle(button)
     check_sky_taps(button)
     find("Settings", tap=True, view_class=button)

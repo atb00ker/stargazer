@@ -47,6 +47,7 @@ final class SkyView extends View {
     private Consumer<String> onSelect = id -> {};
     private Consumer<String> onStatus = message -> {};
     private Runnable onAligned = () -> {};
+    private SkyDial dial;
     private double latitude, longitude, horizontal, vertical;
     private int rotation = 90;
     private long computedAt;
@@ -250,6 +251,7 @@ final class SkyView extends View {
 
     void setOnSelectionListener(Consumer<String> listener) { onSelect = listener; }
     void setStatusListener(Consumer<String> listener) { onStatus = listener; }
+    void setDial(SkyDial dial) { this.dial = dial; }
     void setAlignmentListener(Runnable listener) { onAligned = listener; }
 
     /** Wait for a tap on the real object. Returns the reason when that is not possible now. */
@@ -350,6 +352,7 @@ final class SkyView extends View {
     private void resetFrame() {
         displayed = false;
         touch = null;
+        if (!active) dial.clear();
         invalidate();
     }
 
@@ -360,7 +363,10 @@ final class SkyView extends View {
 
     @Override protected void onDraw(Canvas canvas) {
         displayed = false;
-        if (!active || !hasLocation || !pointing.ready()) return;
+        if (!active || !hasLocation || !pointing.ready()) {
+            dial.clear();
+            return;
+        }
         double[] axes = pointing.axes;
         if (cameraFrameTime != 0) {
             if (SystemClock.elapsedRealtimeNanos() - cameraFrameTime >= SkyMath.Pose.MAX_AGE
@@ -393,6 +399,7 @@ final class SkyView extends View {
             SkyAlignment.turn(sensorAxes, -rotation, alignedAxes);
             axes = alignedAxes;
         }
+        dial.point(axes);
         projection.project(moon, axes);
         for (Mark mark : wanderers) projection.project(mark.point, axes);
         for (Mark mark : marks) projection.project(mark.point, axes);

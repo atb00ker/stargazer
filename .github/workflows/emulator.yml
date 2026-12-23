@@ -79,12 +79,20 @@ jobs:
           adb shell locksettings set-disabled true
           adb shell wm dismiss-keyguard
       - name: Walk through the app
+        env:
+          SCREENSHOTS: ${{ runner.temp }}/screenshots
         run: |
           set -o pipefail
           python3 -u tools/android_smoke.py app/build/outputs/apk/offline/debug/app-offline-debug.apk \
             --gps-probe app/build/outputs/apk/androidTest/offline/debug/app-offline-debug-androidTest.apk \
             | tee "$RUNNER_TEMP/walkthrough.txt"
           grep -E 'passed|Cold start|controls have' "$RUNNER_TEMP/walkthrough.txt" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: screenshots-${{ matrix.api }}
+          path: ${{ runner.temp }}/screenshots
+          retention-days: 7
       - name: Show the screen and logs after a failure
         if: failure()
         run: |
