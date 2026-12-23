@@ -33,6 +33,6 @@ Observe at least three known stars at different azimuths and elevations. Use tim
 
 ## Automatic tracking comparison
 
-Repeat the AR session with **Settings → Automatic Sky Tracking** on, then off. Keep the scene, brightness and sweep pattern comparable. Record whether Settings reports a match, a wait or a fallback. Compare all targets above between the two. Confirm the analysis workers stay idle when tracking or AR is off, and stop when the guide opens or the phone is locked.
+Repeat the AR session with **Menu → Automatic Sky Tracking** on, then off. Keep the scene, brightness and sweep pattern comparable. Record whether the menu reports a match, a wait or a fallback. Compare all targets above between the two. Confirm the analysis workers stay idle when tracking or AR is off, and stop when the guide opens or the phone is locked.
 
 Use a steady mount for center, edge and return-to-start measurements. Measure angular error on an independent star before and after each lock. Try stars alone, partial and full Moon, manual alignment followed by automatic refinement, and a slow sweep away and back. Include streetlights, windows, headlight glare, cloud and a blank indoor ceiling. Count false locks separately from missed matches. Verify that losing sight of the sky causes a smooth return to sensor pointing. Record hardware, conditions and aggregate results without images or location.
