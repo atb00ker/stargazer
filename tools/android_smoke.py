@@ -250,7 +250,7 @@ def check_playing(button, sdk):
     if sdk >= 30:
         # Older versions cannot read a screen whose slider keeps moving.
         find("Pause Story", view_class=button)
-    adb("shell", "cmd", "media_session", "dispatch", "pause")
+    adb("shell", "input", "keyevent", "127")  # KEYCODE_MEDIA_PAUSE
     find("Resume Story", view_class=button)
     elapsed = timestamp("Elapsed Time")
     find("Resume Story", tap=True, view_class=button)
@@ -280,7 +280,7 @@ def check_background_narration(button, title, sdk):
     time.sleep(5)
     find(title, tap=True, scroll=True)
     assert check_playing(button, sdk) >= after_home + 4, "Leaving the story stopped narration"
-    adb("shell", "cmd", "media_session", "dispatch", "pause")
+    adb("shell", "input", "keyevent", "127")  # KEYCODE_MEDIA_PAUSE
     find("Resume Story", view_class=button)
     service = adb("shell", "dumpsys", "activity", "services", PACKAGE)
     assert "isForeground=true" not in service, "Paused narration left the foreground service running"
