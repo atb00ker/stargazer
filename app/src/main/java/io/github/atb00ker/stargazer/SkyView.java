@@ -3,6 +3,7 @@ package io.github.atb00ker.stargazer;
 import android.app.Dialog;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RectF;
 import android.os.SystemClock;
 import android.view.MotionEvent;
@@ -12,19 +13,27 @@ import android.view.ViewConfiguration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.ExecutionException;
 
-/** Transparent sibling of the camera preview. Only drawn marks participate in picking. */
+/** Marks above the camera preview, or a complete drawn sky. Only drawn marks participate in picking. */
 final class SkyView extends View {
     static final String MOON = LunarPosition.NAME;
     private static final int SELECTED = Ui.ACCENT;
     private static final int MAX_LABELS = 8;
+    /** The drawn sky shows more than a camera does, along the long and the short side of the screen. */
+    private static final double LONG_VIEW = 88, SHORT_VIEW = 50;
+    private static final int KEPT_FIGURES = 24;
+    private static final String[] WINDS = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
     private final Paint ink = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint lettering = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float density = getResources().getDisplayMetrics().density;
@@ -48,6 +57,29 @@ final class SkyView extends View {
     private Consumer<String> onStatus = message -> {};
     private Runnable onAligned = () -> {};
     private SkyDial dial;
+    private final SkyArt art = new SkyArt(density);
+    private final Planets.Body sun = planets.sun;
+    private final SkyMath.Point sunPoint = new SkyMath.Point(), pole = new SkyMath.Point();
+    private final SkyMath.Point[] winds = new SkyMath.Point[WINDS.length];
+    private final double[] appearance = new double[2];
+    private final Paint cloud = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private final Path area = new Path();
+    private final float[] outline = new float[16], fall = new float[4];
+    private final Map<String, Patch> clouds = new LinkedHashMap<String, Patch>(32, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, Patch> eldest) {
+            return size() > KEPT_FIGURES;
+        }
+    };
+    private final ExecutorService painter = Executors.newSingleThreadExecutor();
+    private Patch[] milkyWay;
+    private boolean paintingMilkyWay;
+    private SkyMath.Horizon horizon;
+    private boolean drawn, figuresShown = true;
+    private final double[] viewAxes = new double[9];
+    private String target, directions;
+    private long onTarget;
+    private boolean arrived;
+    private BiConsumer<String, Boolean> onGuidance = (directions, arrived) -> {};
     private double latitude, longitude, horizontal, vertical;
     private int rotation = 90;
     private long computedAt;
@@ -96,11 +128,17 @@ final class SkyView extends View {
     private static final class Pattern {
         final String id;
         final List<Line> lines = new ArrayList<>();
+        final Figures.Figure figure;
+        final SkyMath.Point center = new SkyMath.Point();
+        final double reach;
         float x, y;
         int count;
+        boolean painting;
 
-        Pattern(String abbreviation) {
+        Pattern(String abbreviation, Figures.Figure figure) {
             id = abbreviation;
+            this.figure = figure;
+            reach = Math.hypot(figure.right - figure.left, figure.top - figure.bottom) / 2;
         }
     }
 
@@ -118,10 +156,15 @@ final class SkyView extends View {
         lettering.setTextSize(14 * getResources().getDisplayMetrics().scaledDensity);
         lettering.setShadowLayer(2 * density, 0, density, 0xff000000);
         for (int index = 0; index < labels.length; index++) labels[index] = new Label();
+        for (int index = 0; index < winds.length; index++) {
+            winds[index] = new SkyMath.Point();
+            winds[index].east = Math.sin(Math.PI * index / 4);
+            winds[index].north = Math.cos(Math.PI * index / 4);
+        }
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
 
-    void setCatalog(Catalog catalog) {
+    void setCatalog(Catalog catalog, Map<String, Figures.Figure> figures) {
         invalidateTracking();
         this.catalog = catalog;
         names.clear();
@@ -144,7 +187,7 @@ final class SkyView extends View {
             names.put(planet.name, planet.name);
         }
         for (Catalog.Constellation constellation : catalog.constellations) {
-            Pattern pattern = new Pattern(constellation.abbreviation);
+            Pattern pattern = new Pattern(constellation.abbreviation, figures.get(constellation.abbreviation));
             patterns.add(pattern);
             names.put(pattern.id, constellation.latin);
             for (Catalog.Edge edge : constellation.edges) {
@@ -153,6 +196,19 @@ final class SkyView extends View {
         }
         computedAt = 0;
         resetFrame();
+    }
+
+    /** Replace the camera with a drawn sky, or return to marks above the camera. */
+    void setDrawn(boolean drawn) {
+        if (this.drawn == drawn) return;
+        this.drawn = drawn;
+        cameraFrameTime = 0;
+        resetFrame();
+    }
+
+    void showFigures(boolean shown) {
+        figuresShown = shown;
+        invalidate();
     }
 
     void setCameraRotation(int degrees) {
@@ -231,6 +287,7 @@ final class SkyView extends View {
     }
 
     void cameraFrame(long timestamp) {
+        if (drawn) return;
         long now = SystemClock.elapsedRealtimeNanos();
         cameraFrameTime = timestamp > 0 && timestamp <= now && now - timestamp < SkyMath.Pose.MAX_AGE
                 ? timestamp : 0;
@@ -269,8 +326,36 @@ final class SkyView extends View {
     private SkyMath.Point position(String id) {
         for (Mark mark : wanderers) if (mark.id.equals(id)) return mark.point;
         for (Mark mark : marks) if (mark.id.equals(id)) return mark.point;
+        for (Pattern pattern : patterns) if (pattern.id.equals(id)) return pattern.center;
         return moon;
     }
+
+    /** Where an object is now, or null while the location or the catalog is missing. */
+    SkyMath.Point find(String id) {
+        if (!hasLocation || catalog == null) return null;
+        refresh();
+        return position(id);
+    }
+
+    List<Tour> tours() {
+        SkyMath.Point facing = new SkyMath.Point();
+        facing.east = viewAxes[6];
+        facing.north = viewAxes[7];
+        facing.up = viewAxes[8];
+        return hasLocation && catalog != null
+                ? Tour.available(catalog, java.util.Arrays.asList(planets.bodies), this::find, facing) : new ArrayList<>();
+    }
+
+    /** Lead the user to an object. The listener hears each new direction, then the arrival. */
+    void setTarget(String id) {
+        target = id;
+        directions = null;
+        arrived = false;
+        onTarget = 0;
+        invalidate();
+    }
+
+    void setGuidanceListener(BiConsumer<String, Boolean> listener) { onGuidance = listener; }
 
     void cancelAlignment() {
         if (aligning != null) invalidate();
@@ -358,13 +443,37 @@ final class SkyView extends View {
 
     @Override protected void onDetachedFromWindow() {
         stop();
+        painter.shutdownNow();
         super.onDetachedFromWindow();
+    }
+
+    /** Move everything along with the sky. */
+    private void refresh() {
+        long now = System.currentTimeMillis();
+        // Sidereal drift is under 0.042 degrees in ten seconds.
+        if (now < computedAt || now - computedAt >= 10000) {
+            horizon = new SkyMath.Horizon(now, latitude, longitude);
+            planets.update(now);
+            for (int index = 0; index < wanderers.size(); index++) {
+                Planets.Body planet = planets.bodies[index];
+                wanderers.get(index).place(planet.ra, planet.dec, planet.magnitude);
+            }
+            for (Mark mark : wanderers) horizon.locate(mark.ra, mark.dec, mark.point);
+            for (Mark mark : marks) horizon.locate(mark.ra, mark.dec, mark.point);
+            for (Pattern pattern : patterns) horizon.locate(pattern.figure.ra, pattern.figure.dec, pattern.center);
+            horizon.locate(sun.ra, sun.dec, sunPoint);
+            horizon.locate(0, 90, pole);
+            LunarPosition.locate(now, latitude, longitude, moon, appearance);
+            pointing.updateLocation(latitude, longitude, now);
+            computedAt = now;
+        }
     }
 
     @Override protected void onDraw(Canvas canvas) {
         displayed = false;
         if (!active || !hasLocation || !pointing.ready()) {
             dial.clear();
+            if (drawn) canvas.drawColor(MainActivity.INK);
             return;
         }
         double[] axes = pointing.axes;
@@ -373,22 +482,9 @@ final class SkyView extends View {
                     || !pointing.cameraAxesAt(cameraFrameTime, frameAxes)) return;
             axes = frameAxes;
         }
-        long now = System.currentTimeMillis();
-        // Sidereal drift is under 0.042 degrees in ten seconds.
-        if (now < computedAt || now - computedAt >= 10000) {
-            SkyMath.Horizon horizon = new SkyMath.Horizon(now, latitude, longitude);
-            planets.update(now);
-            for (int index = 0; index < wanderers.size(); index++) {
-                Planets.Body planet = planets.bodies[index];
-                wanderers.get(index).place(planet.ra, planet.dec, planet.magnitude);
-            }
-            for (Mark mark : wanderers) horizon.locate(mark.ra, mark.dec, mark.point);
-            for (Mark mark : marks) horizon.locate(mark.ra, mark.dec, mark.point);
-            LunarPosition.locate(now, latitude, longitude, moon);
-            pointing.updateLocation(latitude, longitude, now);
-            computedAt = now;
-        }
-        projection.configure(getWidth(), getHeight(), horizontal, vertical, rotation);
+        refresh();
+        if (drawn) projection.configure(getWidth(), getHeight(), LONG_VIEW, SHORT_VIEW, getWidth() < getHeight() ? 90 : 0);
+        else projection.configure(getWidth(), getHeight(), horizontal, vertical, rotation);
         System.arraycopy(axes, 0, drawnAxes, 0, 9);
         if (aligning != null) {
             displayed = true;
@@ -400,11 +496,22 @@ final class SkyView extends View {
             axes = alignedAxes;
         }
         dial.point(axes);
+        System.arraycopy(axes, 0, viewAxes, 0, 9);
         projection.project(moon, axes);
         for (Mark mark : wanderers) projection.project(mark.point, axes);
         for (Mark mark : marks) projection.project(mark.point, axes);
         labelCount = 0;
-        if (moon.visible) {
+        if (drawn) drawSky(canvas, axes);
+        else if (figuresShown && outline(axes, true)) {
+            canvas.save();
+            canvas.clipPath(area);
+            drawFigures(canvas, axes);
+            canvas.restore();
+        }
+        if (moon.visible && drawn) {
+            art.moon(canvas, moon.x, moon.y, appearance[1], bearing(moon, sunPoint, axes), bearing(moon, pole, axes));
+            label(canvas, MOON, moon.x + 16 * density, moon.y - 12 * density);
+        } else if (moon.visible) {
             ink.setColor(MOON.equals(selection) ? SELECTED : 0xd5f2f8ff);
             ink.setStrokeWidth(1.5f * density);
             canvas.drawCircle(moon.x, moon.y, 5 * density, ink);
@@ -412,11 +519,15 @@ final class SkyView extends View {
         }
         for (Pattern pattern : patterns) drawLines(canvas, pattern);
         for (Mark mark : wanderers) {
-            drawMark(canvas, mark);
+            if (drawn && mark.point.visible) {
+                art.planet(canvas, mark.id, mark.point.x, mark.point.y, mark.magnitude);
+            }
+            if (!drawn || mark.id.equals(selection)) drawMark(canvas, mark);
             if (mark.point.visible) label(canvas, mark.id, mark.point.x, mark.point.y);
         }
         for (Mark mark : marks) {
-            drawMark(canvas, mark);
+            if (drawn && mark.point.visible) art.star(canvas, mark.id, mark.point.x, mark.point.y, mark.magnitude);
+            if (!drawn || mark.id.equals(selection)) drawMark(canvas, mark);
             if (mark.point.visible && mark.id.equals(selection)) label(canvas, mark.id, mark.point.x, mark.point.y);
         }
         for (Pattern pattern : patterns) {
@@ -430,7 +541,140 @@ final class SkyView extends View {
                 label(canvas, mark.id, mark.point.x, mark.point.y);
             }
         }
+        if (target != null) drawTarget(canvas, axes);
         displayed = true;
+    }
+
+    /** Circle the object of a tour, or point an arrow toward it from the middle of the screen. */
+    private void drawTarget(Canvas canvas, double[] axes) {
+        SkyMath.Point point = position(target);
+        projection.project(point, axes);
+        float middle = getWidth() / 2f, center = getHeight() / 2f, reach = 0.36f * Math.min(getWidth(), getHeight());
+        boolean near = point.visible && Math.hypot(point.x - middle, point.y - center) < reach;
+        long now = SystemClock.elapsedRealtime();
+        if (!near) onTarget = 0;
+        else if (onTarget == 0) onTarget = now;
+        ink.setColor(SELECTED);
+        ink.setStrokeWidth(2.5f * density);
+        if (point.visible) {
+            boolean wide = Character.isLetter(target.charAt(0)) && catalog.constellationIndex.containsKey(target);
+            float pulse = 1 + 0.08f * (float) Math.sin(now / 250.0);
+            ink.setAlpha(arrived ? 90 : 230);
+            canvas.drawCircle(point.x, point.y, (wide ? reach * 0.75f : 30 * density) * pulse, ink);
+        } else {
+            canvas.save();
+            canvas.translate(middle, center);
+            canvas.rotate((float) Math.toDegrees(Math.atan2(point.down, point.right)));
+            area.rewind();
+            area.moveTo(reach - 16 * density, -20 * density);
+            area.lineTo(reach + 8 * density, 0);
+            area.lineTo(reach - 16 * density, 20 * density);
+            canvas.drawPath(area, ink);
+            canvas.drawLine(reach - 44 * density, 0, reach + 6 * density, 0, ink);
+            canvas.restore();
+        }
+        if (arrived) return;
+        arrived = onTarget != 0 && now - onTarget > 700;
+        String text = Tour.directions(Math.toDegrees(Math.atan2(axes[6], axes[7])), degreesUp(axes[8]),
+                Math.toDegrees(Math.atan2(point.east, point.north)), degreesUp(point.up));
+        if (near) text = "Hold steady";
+        if (!arrived && text.equals(directions)) return;
+        directions = text;
+        onGuidance.accept(text, arrived);
+        if (onTarget != 0) postInvalidateDelayed(200);
+    }
+
+    private static double degreesUp(double up) {
+        return Math.toDegrees(Math.asin(Math.max(-1, Math.min(1, up))));
+    }
+
+    private void drawSky(Canvas canvas, double[] axes) {
+        projection.fall(axes, fall);
+        fall[3] = (float) (1.3 * projection.focalPixels());
+        if (outline(axes, true)) {
+            art.fill(canvas, area, true, fall);
+            paintMilkyWay();
+            cloud.setAlpha(255);
+            if (milkyWay != null) {
+                for (Patch slice : milkyWay) slice.draw(canvas, projection, horizon, computedAt, axes, cloud);
+            }
+            if (figuresShown) drawFigures(canvas, axes);
+            projection.project(sunPoint, axes);
+            if (sunPoint.visible) art.sun(canvas, sunPoint.x, sunPoint.y);
+        }
+        if (!outline(axes, false)) return;
+        art.fill(canvas, area, false, fall);
+        lettering.setTextAlign(Paint.Align.CENTER);
+        for (int index = 0; index < winds.length; index++) {
+            projection.project(winds[index], axes);
+            if (!winds[index].visible) continue;
+            lettering.setColor(index == 0 ? SELECTED : 0xffb1c2da);
+            canvas.drawText(WINDS[index], winds[index].x, winds[index].y + 20 * density, lettering);
+        }
+        lettering.setTextAlign(Paint.Align.LEFT);
+    }
+
+    private boolean outline(double[] axes, boolean above) {
+        int used = projection.side(axes, above, outline);
+        area.rewind();
+        for (int index = 0; index < used; index += 2) {
+            if (index == 0) area.moveTo(outline[0], outline[1]);
+            else area.lineTo(outline[index], outline[index + 1]);
+        }
+        area.close();
+        return used > 0;
+    }
+
+    /** Clouds in the shape of the constellations. The one in the middle of the view stands out. */
+    private void drawFigures(Canvas canvas, double[] axes) {
+        double view = Math.toDegrees(Math.atan(Math.hypot(getWidth(), getHeight()) / 2 / projection.focalPixels()));
+        for (Pattern pattern : patterns) {
+            SkyMath.Point center = pattern.center;
+            double cosine = center.east * axes[6] + center.north * axes[7] + center.up * axes[8];
+            double away = Math.toDegrees(Math.acos(Math.max(-1, Math.min(1, cosine))));
+            if (away > view + pattern.reach || Math.toDegrees(Math.asin(Math.min(1, center.up))) < -pattern.reach) continue;
+            Patch patch = clouds.get(pattern.id);
+            if (patch == null) {
+                paint(pattern);
+                continue;
+            }
+            double strength = pattern.id.equals(selection) ? 1 : Math.max(0.35, Math.min(0.9, 1.2 - away / pattern.reach));
+            cloud.setAlpha((int) (strength * (drawn ? 190 : 150)));
+            patch.draw(canvas, projection, horizon, computedAt, axes, cloud);
+        }
+    }
+
+    private void paint(Pattern pattern) {
+        if (pattern.painting || painter.isShutdown()) return;
+        pattern.painting = true;
+        painter.execute(() -> {
+            Patch patch = SkyArt.figure(pattern.figure, pattern.id.hashCode());
+            activity.runOnUiThread(() -> {
+                pattern.painting = false;
+                clouds.put(pattern.id, patch);
+                invalidate();
+            });
+        });
+    }
+
+    private void paintMilkyWay() {
+        if (paintingMilkyWay || painter.isShutdown()) return;
+        paintingMilkyWay = true;
+        painter.execute(() -> {
+            Patch[] painted = SkyArt.milkyWay();
+            activity.runOnUiThread(() -> {
+                milkyWay = painted;
+                invalidate();
+            });
+        });
+    }
+
+    /** Direction from one object toward another on the screen, in degrees clockwise from the right. */
+    private static float bearing(SkyMath.Point from, SkyMath.Point to, double[] axes) {
+        double along = from.east * to.east + from.north * to.north + from.up * to.up;
+        double east = to.east - along * from.east, north = to.north - along * from.north, up = to.up - along * from.up;
+        return (float) Math.toDegrees(Math.atan2(east * axes[3] + north * axes[4] + up * axes[5],
+                east * axes[0] + north * axes[1] + up * axes[2]));
     }
 
     private void drawMark(Canvas canvas, Mark mark) {

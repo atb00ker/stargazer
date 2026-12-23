@@ -38,6 +38,7 @@ import android.content.res.ColorStateList;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 
 public final class MainActivity extends Activity {
     private static final int REQUEST_CAMERA = 1;
@@ -67,6 +68,10 @@ public final class MainActivity extends Activity {
     private CameraPreview camera;
     private Button toggle;
     private boolean automaticTracking, analysisUnavailable;
+    /** VR: show a drawn sky instead of the camera. */
+    private boolean drawn;
+    private boolean figuresShown;
+    private Button viewAction;
     private String locationName;
     private long fixTime;  // Elapsed realtime of a device fix, zero for a chosen place.
     private boolean staleReported;
@@ -78,7 +83,12 @@ public final class MainActivity extends Activity {
     private View revealControls;
     private Button hideControls;
     private TextView alignHint;
-    private Button alignAction;
+    private LinearLayout alignPanel;
+    private LinearLayout controls;
+    private LinearLayout tourPanel;
+    private Tour tour;
+    private int stop;
+    private TextView tourText;
     private boolean aligning;
     private boolean controlsHidden;
     private LinearLayout card;
@@ -165,7 +175,7 @@ public final class MainActivity extends Activity {
             @Override public void status(String message, boolean retry) {
                 cameraReady = message.isEmpty();
                 cameraStatus.setText(message);
-                cameraNotice.setVisibility(cameraReady ? View.GONE : View.VISIBLE);
+                cameraNotice.setVisibility(cameraReady || drawn ? View.GONE : View.VISIBLE);
                 cameraAction.setVisibility(retry ? View.VISIBLE : View.GONE);
                 updateOverlay();
             }
@@ -176,7 +186,7 @@ public final class MainActivity extends Activity {
         heading.setPadding(dp(12), dp(8), dp(12), 0);
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackground(panel(0x990b1220, 18));
+        bar.setBackground(panel(0xc80b1220, 18));
         bar.setPadding(dp(14), dp(4), dp(4), dp(4));
         TextClock clock = new TextClock(this);
         clock.setTextColor(PAPER);
@@ -231,12 +241,16 @@ public final class MainActivity extends Activity {
         cameraControls.setPadding(dp(12), 0, dp(12), dp(12));
         alignHint = text("", 15);
         alignHint.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        alignHint.setPadding(dp(12), dp(8), dp(12), dp(8));
-        alignHint.setBackground(panel(SURFACE, 12));
-        alignHint.setVisibility(View.GONE);
+        alignPanel = new LinearLayout(this);
+        alignPanel.setGravity(Gravity.CENTER_VERTICAL);
+        alignPanel.setPadding(dp(14), dp(2), dp(4), dp(2));
+        alignPanel.setBackground(panel(SURFACE, 14));
+        alignPanel.setVisibility(View.GONE);
+        alignPanel.addView(alignHint, new LinearLayout.LayoutParams(0, -2, 1));
+        alignPanel.addView(Ui.iconButton(this, "close", "Cancel Alignment", this::finishAlignment));
         LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(-1, -2);
         hintParams.bottomMargin = dp(8);
-        cameraControls.addView(alignHint, hintParams);
+        cameraControls.addView(alignPanel, hintParams);
         card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(panel(SURFACE, 20));
@@ -246,7 +260,20 @@ public final class MainActivity extends Activity {
         cardParams.bottomMargin = dp(8);
         cameraControls.addView(card, cardParams);
 
-        LinearLayout controls = new LinearLayout(this);
+        tourPanel = new LinearLayout(this);
+        tourPanel.setOrientation(LinearLayout.VERTICAL);
+        tourPanel.setBackground(panel(SURFACE, 20));
+        tourPanel.setPadding(dp(16), dp(10), dp(16), dp(14));
+        tourPanel.setVisibility(View.GONE);
+        cameraControls.addView(tourPanel, new LinearLayout.LayoutParams(-1, -2));
+        sky.setGuidanceListener((directions, arrived) -> {
+            if (tour == null) return;
+            String id = tour.stops.get(stop);
+            tourText.setText(!arrived ? directions + "."
+                    : Tour.introduction(id, SkyDetails.hasEntry(catalog, id) ? catalog.entryText(getAssets(), id) : ""));
+        });
+
+        controls = new LinearLayout(this);
         controls.setBaselineAligned(false);
         controls.setPadding(dp(6), dp(6), dp(6), dp(6));
         controls.setBackground(panel(0xf2162338, 20));
@@ -256,15 +283,18 @@ public final class MainActivity extends Activity {
             updateOverlay();
             if (augment && !havingLocation) chooseLocation();
         });
-        addControl(controls, toggle, "constellation", 0);
+        addControl(controls, toggle, "compass", 0);
 
-        alignAction = button("Align", this::alignmentAction);
-        alignAction.setContentDescription("Align the Sky");
-        addControl(controls, alignAction, "compass", 8);
-        addControl(controls, button("Settings", this::showCameraSettings), "settings", 8);
+        viewAction = button("", () -> {
+            setDrawn(!drawn);
+            getPreferences(MODE_PRIVATE).edit().putBoolean("drawnSky", drawn).apply();
+        });
+        addControl(controls, viewAction, "camera", 6);
+        addControl(controls, button("Tours", this::chooseTour), "constellation", 6);
+        addControl(controls, button("Settings", this::showCameraSettings), "settings", 6);
         hideControls = Ui.iconButton(this, "down", "Hide Camera Controls", () -> setControlsHidden(true));
         LinearLayout.LayoutParams hideParams = new LinearLayout.LayoutParams(dp(48), -1);
-        hideParams.setMarginStart(dp(8));
+        hideParams.setMarginStart(dp(6));
         controls.addView(hideControls, hideParams);
         cameraControls.addView(controls, new LinearLayout.LayoutParams(-1, -2));
         overlay.addView(cameraControls, new FrameLayout.LayoutParams(-1, -2,
@@ -285,6 +315,9 @@ public final class MainActivity extends Activity {
         var prefs = getPreferences(MODE_PRIVATE);
         automaticTracking = prefs.getBoolean("automaticTracking", true);
         setNight(prefs.getBoolean("nightMode", false));
+        figuresShown = prefs.getBoolean("figures", true);
+        sky.showFigures(figuresShown);
+        setDrawn(prefs.getBoolean("drawnSky", false));
         if (prefs.contains("latitude")) {
             setLocation(Double.longBitsToDouble(prefs.getLong("latitude", 0)),
                     Double.longBitsToDouble(prefs.getLong("longitude", 0)),
@@ -294,10 +327,11 @@ public final class MainActivity extends Activity {
         new Thread(() -> {
             try {
                 Catalog loaded = Catalog.load(getAssets());
+                Map<String, Figures.Figure> figures = Figures.load(getAssets());
                 runOnUiThread(() -> {
                     if (isDestroyed()) return;
                     catalog = loaded;
-                    sky.setCatalog(loaded);
+                    sky.setCatalog(loaded, figures);
                     updateOverlay();
                 });
             } catch (IOException | RuntimeException failure) {
@@ -314,6 +348,23 @@ public final class MainActivity extends Activity {
     private static void applyLegacyInsets(View view, WindowInsets insets) {
         view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
                 insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+    }
+
+    private void setDrawn(boolean enabled) {
+        drawn = enabled;
+        clearCard();
+        sky.setDrawn(enabled);
+        cameraReady = false;
+        if (enabled) camera.stop();
+        cameraNotice.setVisibility(View.GONE);
+        toggle.setVisibility(enabled ? View.GONE : View.VISIBLE);
+        viewAction.setText(enabled ? "Camera" : "VR");
+        String description = enabled ? "Switch to Camera" : "Switch to VR";
+        viewAction.setContentDescription(description);
+        viewAction.setTooltipText(description);
+        viewAction.setCompoundDrawables(null, Ui.icon(this, enabled ? "camera" : "star", PAPER, 21), null, null);
+        updateOverlay();
+        resumeCameraIfReady();
     }
 
     private void setNight(boolean enabled) {
@@ -433,8 +484,8 @@ public final class MainActivity extends Activity {
 
     private void resumeCameraIfReady() {
         if (!resumed || !cameraMode || guide != null || locationPicker != null) return;
-        if (cameraGranted() && havingLocation) camera.start();
-        else returnToSetup();
+        if (!cameraGranted() || !havingLocation) returnToSetup();
+        else if (!drawn) camera.start();
     }
 
     private void returnToSetup() {
@@ -442,7 +493,7 @@ public final class MainActivity extends Activity {
         cameraReady = false;
         camera.stop();
         sky.resetAlignment();
-        clearCard();
+        endTour();
         setControlsHidden(false);
         cameraScreen.setVisibility(View.GONE);
         setup.setVisibility(View.VISIBLE);
@@ -474,22 +525,20 @@ public final class MainActivity extends Activity {
         toggle.setText(augment ? "AR On" : "AR Off");
         toggle.setSelected(augment);
         styleButton(toggle, augment);
-        boolean requested = cameraMode && augment && havingLocation && resumed && guide == null
+        boolean requested = cameraMode && (augment || drawn) && havingLocation && resumed && guide == null
                 && locationPicker == null && catalog != null;
-        boolean active = requested && cameraReady;
-        boolean tracking = requested && automaticTracking && !analysisUnavailable;
+        boolean active = requested && (cameraReady || drawn);
+        boolean tracking = requested && !drawn && automaticTracking && !analysisUnavailable;
         sky.setTracking(tracking && active);
         camera.setAnalysis(tracking);
         sky.setVisibility(active ? View.VISIBLE : View.GONE);
-        alignAction.setEnabled(active);
-        alignAction.setAlpha(active ? 1f : 0.55f);
         if (active) {
             sky.start();
             sky.setSelection(selection);
         } else {
             finishAlignment();
             sky.stop();
-            String message = !augment ? "" : catalogFailed ? "The bundled sky catalog could not be opened."
+            String message = !augment && !drawn ? "" : catalogFailed ? "The bundled sky catalog could not be opened."
                     : !havingLocation ? "Set an observing location to align the sky."
                     : catalog == null ? "Opening sky catalog…" : "";
             showSkyStatus(message);
@@ -498,7 +547,7 @@ public final class MainActivity extends Activity {
 
     private void showSkyStatus(CharSequence message) {
         skyStatus.setText(message);
-        skyStatus.setVisibility(controlsHidden || !augment || message.length() == 0 ? View.GONE : View.VISIBLE);
+        skyStatus.setVisibility(controlsHidden || !augment && !drawn || message.length() == 0 ? View.GONE : View.VISIBLE);
     }
 
     private void setControlsHidden(boolean hidden) {
@@ -510,10 +559,7 @@ public final class MainActivity extends Activity {
     }
 
     private void alignmentAction() {
-        if (aligning) {
-            finishAlignment();
-            return;
-        }
+        if (alignmentPaused()) return;
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.VERTICAL);
         Dialog sheet = Ui.sheet(this, "Align the Sky", actions);
@@ -539,6 +585,109 @@ public final class MainActivity extends Activity {
         sheet.show();
     }
 
+    private boolean alignmentPaused() {
+        if (sky.getVisibility() == View.VISIBLE) return false;
+        Toast.makeText(this, "Turn on AR first.", Toast.LENGTH_LONG).show();
+        return true;
+    }
+
+    private void chooseTour() {
+        finishAlignment();
+        List<Tour> tours = sky.tours();
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(list);
+        Dialog sheet = Ui.sheet(this, "Tours", scroll);
+        TextView intro = text(tours.isEmpty() ? "The sky catalog is still opening. Try again in a moment."
+                : "Everything here is above the horizon now. An arrow shows where to point the phone.", 14);
+        intro.setTextColor(MUTED);
+        list.addView(intro);
+        for (Tour choice : tours) {
+            int count = choice.stops.size();
+            settingsLink(list, choice.title + "\n" + choice.detail + " · " + count + (count == 1 ? " stop" : " stops"),
+                    "constellation", () -> {
+                        sheet.dismiss();
+                        startTour(choice);
+                    });
+        }
+        sheet.show();
+    }
+
+    private void startTour(Tour chosen) {
+        clearCard();
+        tour = chosen;
+        controls.setVisibility(View.GONE);
+        tourPanel.setVisibility(View.VISIBLE);
+        // Nobody touches the screen while they search the sky.
+        root.setKeepScreenOn(true);
+        if (!drawn) augment = true;
+        showStop(0);
+        updateOverlay();
+    }
+
+    private void showStop(int index) {
+        stop = index;
+        String id = tour.stops.get(index);
+        selection = id;
+        sky.setSelection(id);
+        tourPanel.removeAllViews();
+        LinearLayout heading = SkyDetails.heading(this, catalog, id);
+        heading.addView(Ui.iconButton(this, "close", "End Tour", this::endTour));
+        tourPanel.addView(heading, new LinearLayout.LayoutParams(-1, -2));
+        tourText = text("Finding your direction…", 17);
+        tourText.setLineSpacing(dp(2), 1);
+        tourText.setPadding(0, dp(8), 0, dp(12));
+        tourText.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        tourPanel.addView(tourText, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout actions = new LinearLayout(this);
+        actions.setBaselineAligned(false);
+        int count = tour.stops.size();
+        if (index > 0) addStep(actions, button("Previous", () -> showStop(index - 1)));
+        if (SkyDetails.hasEntry(catalog, id)) addStep(actions, button("Read Entry", () -> showGuide(id)));
+        Button next = index + 1 < count ? button("Next", () -> showStop(index + 1)) : button("Finish", this::endTour);
+        next.setContentDescription(index + 1 < count ? "Next, stop " + (index + 2) + " of " + count : "Finish Tour");
+        styleButton(next, true);
+        addStep(actions, next);
+        tourPanel.addView(actions, new LinearLayout.LayoutParams(-1, -2));
+        if (count > 1) {
+            TextView progress = text(tour.title + " · " + (index + 1) + " of " + count, 13);
+            progress.setTextColor(MUTED);
+            tourPanel.addView(progress, 0);
+        }
+        sky.setTarget(id);
+    }
+
+    private void addStep(LinearLayout row, Button step) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -1, 1);
+        if (row.getChildCount() > 0) params.setMarginStart(dp(8));
+        step.setPadding(dp(4), dp(9), dp(4), dp(9));
+        row.addView(step, params);
+    }
+
+    private void endTour() {
+        tour = null;
+        sky.setTarget(null);
+        root.setKeepScreenOn(false);
+        tourPanel.setVisibility(View.GONE);
+        controls.setVisibility(View.VISIBLE);
+        clearCard();
+    }
+
+    /** Leave the guide and lead the user to one of its entries. */
+    void findInSky(String id) {
+        SkyMath.Point point = sky.find(id);
+        String problem = point == null ? "Choose an observing location first."
+                : point.up <= 0 ? SkyDetails.title(catalog, id) + " is below the horizon now." : null;
+        if (problem == null) {
+            closeGuide();
+            if (!cameraMode) openCamera();
+            if (!cameraMode) problem = "Allow camera access first.";
+        }
+        if (problem != null) Toast.makeText(this, problem, Toast.LENGTH_LONG).show();
+        else startTour(new Tour("", "", java.util.Collections.singletonList(id)));
+    }
+
     private void selectInPreview(String id) {
         String unavailable = sky.beginAlignment(id);
         if (unavailable != null) {
@@ -550,8 +699,7 @@ public final class MainActivity extends Activity {
         String name = SkyDetails.title(catalog, id);
         alignHint.setText(SkyView.MOON.equals(id) ? "Tap the real Moon in the camera view."
                 : "Tap the real " + name + " in the camera view.");
-        alignHint.setVisibility(View.VISIBLE);
-        setAlignControl("Cancel", "Cancel Alignment", "close");
+        alignPanel.setVisibility(View.VISIBLE);
         hideControls.setEnabled(false);
         hideControls.setAlpha(0.55f);
     }
@@ -559,17 +707,9 @@ public final class MainActivity extends Activity {
     private void finishAlignment() {
         aligning = false;
         sky.cancelAlignment();
-        alignHint.setVisibility(View.GONE);
-        setAlignControl("Align", "Align the Sky", "compass");
+        alignPanel.setVisibility(View.GONE);
         hideControls.setEnabled(true);
         hideControls.setAlpha(1f);
-    }
-
-    private void setAlignControl(String label, String description, String icon) {
-        alignAction.setText(label);
-        alignAction.setContentDescription(description);
-        alignAction.setTooltipText(description);
-        alignAction.setCompoundDrawables(null, Ui.icon(this, icon, PAPER, 21), null, null);
     }
 
     private void showCameraSettings() {
@@ -580,17 +720,7 @@ public final class MainActivity extends Activity {
         scroll.addView(body);
         Dialog dialog = Ui.sheet(this, "Settings", scroll);
 
-        Switch tracking = new Switch(this);
-        tracking.setText("Automatic Sky Tracking");
-        tracking.setTextColor(PAPER);
-        tracking.setTextSize(16);
-        tracking.setTypeface(Typeface.DEFAULT_BOLD);
-        tracking.setSwitchPadding(dp(8));
-        tracking.setMinHeight(dp(48));
-        int[][] states = {{android.R.attr.state_checked}, {}};
-        tracking.setThumbTintList(new ColorStateList(states, new int[]{Ui.ACCENT, MUTED}));
-        tracking.setTrackTintList(new ColorStateList(states, new int[]{0xff3976a7, Ui.RULE}));
-        tracking.setChecked(automaticTracking);
+        Switch tracking = settingsSwitch("Automatic Sky Tracking", automaticTracking);
         body.addView(tracking, new LinearLayout.LayoutParams(-1, -2));
         TextView detail = text("", 14);
         detail.setTextColor(MUTED);
@@ -605,6 +735,8 @@ public final class MainActivity extends Activity {
                     message = "Recognizes the Moon, planets and bright stars in the camera and corrects the compass. May use more battery.";
                 } else if (analysisUnavailable) {
                     message = "Using phone sensors. Switch tracking off and on to retry.";
+                } else if (drawn) {
+                    message = "Works in the camera view. VR keeps the last correction.";
                 } else if (!augment) {
                     message = "Turn on AR to start recognizing the sky.";
                 } else if (sky.trackingLocked()) {
@@ -626,6 +758,19 @@ public final class MainActivity extends Activity {
             updateOverlay();
             describe.run();
         });
+        Switch figures = settingsSwitch("Constellation Figures", figuresShown);
+        figures.setOnCheckedChangeListener((view, enabled) -> {
+            figuresShown = enabled;
+            getPreferences(MODE_PRIVATE).edit().putBoolean("figures", enabled).apply();
+            sky.showFigures(enabled);
+        });
+        body.addView(figures, new LinearLayout.LayoutParams(-1, -2));
+        if (!drawn) {
+            settingsLink(body, "Align the Sky", "compass", () -> {
+                dialog.dismiss();
+                alignmentAction();
+            });
+        }
         settingsLink(body, "Location", "pin", () -> {
             dialog.dismiss();
             chooseLocation();
@@ -636,6 +781,21 @@ public final class MainActivity extends Activity {
         });
         dialog.show();
         describe.run();
+    }
+
+    private Switch settingsSwitch(String label, boolean checked) {
+        Switch choice = new Switch(this);
+        choice.setText(label);
+        choice.setTextColor(PAPER);
+        choice.setTextSize(16);
+        choice.setTypeface(Typeface.DEFAULT_BOLD);
+        choice.setSwitchPadding(dp(8));
+        choice.setMinHeight(dp(48));
+        int[][] states = {{android.R.attr.state_checked}, {}};
+        choice.setThumbTintList(new ColorStateList(states, new int[]{Ui.ACCENT, MUTED}));
+        choice.setTrackTintList(new ColorStateList(states, new int[]{0xff3976a7, Ui.RULE}));
+        choice.setChecked(checked);
+        return choice;
     }
 
     private void settingsLink(LinearLayout body, String label, String icon, Runnable action) {
@@ -796,11 +956,15 @@ public final class MainActivity extends Activity {
     }
 
     private void showCard(String id) {
-        if (id == null) {
+        if (id == null && tour == null) {
             clearCard();
             return;
         }
-        if (catalog == null || !augment) return;
+        if (catalog == null || !augment && !drawn) return;
+        if (tour != null) {
+            sky.setSelection(selection);
+            return;
+        }
         selection = id;
         sky.setSelection(id);
         card.removeAllViews();
@@ -815,7 +979,8 @@ public final class MainActivity extends Activity {
         styleButton(read, true);
         LinearLayout.LayoutParams row = new LinearLayout.LayoutParams(-1, -2);
         row.topMargin = dp(12);
-        card.addView(read, row);
+        // There is nothing real to align with in a drawn sky.
+        if (entry || !drawn) card.addView(read, row);
         card.setVisibility(View.VISIBLE);
         card.announceForAccessibility(title);
     }
@@ -863,6 +1028,7 @@ public final class MainActivity extends Activity {
         if (guide != null) guide.back();
         else if (aligning) finishAlignment();
         else if (controlsHidden) setControlsHidden(false);
+        else if (tour != null) endTour();
         else if (selection != null) clearCard();
         else if (cameraMode) {
             stayOnSetup = true;

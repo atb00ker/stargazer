@@ -6,6 +6,13 @@ Constellations
 Stellarium team, Modern sky culture, revision c13f4e1. Adapted names and connected HIP pairs. The IAU defines sky regions. Our lines are one way to draw figures and can cross those borders.
 https://github.com/Stellarium/stellarium/tree/c13f4e136ecb612c7ba4ecf06a7f57fa1c6d50bf/skycultures/modern
 
+Planets and Moon
+E. M. Standish, Keplerian Elements for Approximate Positions of the Major Planets, Jet Propulsion Laboratory. Jean Meeus, Astronomical Algorithms, second edition. Positions are calculated on the phone.
+https://ssd.jpl.nasa.gov/planets/approx_pos.html
+
+Constellation figures
+Original Stargazer drawings. The Milky Way texture in the drawn sky is also our own and only its outline follows the real one.
+
 Observing notes
 Original Stargazer text. Figure names follow the modern Western chart tradition. Star separations and peak altitudes are calculated from the catalog. Local solar time follows the Sun and may differ from your clock. Look when dark. Haze and terrain can hide low stars.
 

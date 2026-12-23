@@ -345,6 +345,7 @@ final class GuideView extends LinearLayout {
             LayoutParams chart = new LayoutParams(-1, activity.dp(190));
             chart.bottomMargin = activity.dp(8);
             article.addView(diagram, chart);
+            findInSky(article, id);
             List<GuideReading.Story> entries = storyEntries().getOrDefault(id, Collections.emptyList());
             GuideReading.Story chapter = null;
             for (GuideReading.Story story : entries) {
@@ -376,9 +377,15 @@ final class GuideView extends LinearLayout {
             String pattern = catalog.constellationIndex.get(star.abbreviation).latin;
             subtitle(article, joined(pattern, star.identification()));
             paragraph(article, catalog.entryText(activity.getAssets(), id), 17);
+            findInSky(article, id);
             link(article, star.abbreviation);
         }
         showArticle(catalog.title(id), article);
+    }
+
+    private void findInSky(LinearLayout article, String id) {
+        Button find = resource(article, "Find in Sky", () -> activity.findInSky(id));
+        Ui.leading(find, "compass");
     }
 
     private Map<String, List<GuideReading.Story>> storyEntries() {
@@ -452,6 +459,10 @@ final class GuideView extends LinearLayout {
                 + "Point the rear camera at the sky and turn on AR. Move away from magnets and metal, then give the compass a moment to settle.", 17);
         paragraph(article, "Start with a bright star near the middle of the screen. "
                 + "Tap a ring to identify a star or a line to explore its constellation.", 17);
+        TextView guided = paragraph(article, "Take a Tour", 21);
+        Ui.leading(guided, "constellation");
+        paragraph(article, "Tours in the camera bar lead you from one sight to the next with an arrow. "
+                + "VR shows the same sky as a picture, so you can explore under cloud or by day.", 17);
         TextView conditions = paragraph(article, "When Stars Are Hard to See", 21);
         Ui.leading(conditions, "star");
         paragraph(article, "The guide predicts where stars should appear. Clouds, daylight, city lights "
@@ -498,12 +509,14 @@ final class GuideView extends LinearLayout {
                 }
             } else if (!lines[0].startsWith("Both source datasets")) {
                 String label = lines[0].equals("Stars and profiles") ? "Stars and Profiles" :
-                        lines[0].equals("Observing notes") ? "Observing Notes" : lines[0];
+                        lines[0].equals("Observing notes") ? "Observing Notes" :
+                        lines[0].equals("Constellation figures") ? "Constellation Figures" : lines[0];
                 paragraph(article, label, 20);
                 for (int index = 1; index < lines.length; index++) {
                     if (lines[index].startsWith("https://")) {
-                        external(article, lines[index].contains("astronexus") ?
-                                "HYG Star Database" : "Stellarium Modern Sky Culture", lines[index]);
+                        external(article, lines[index].contains("astronexus") ? "HYG Star Database"
+                                : lines[index].contains("nasa.gov") ? "Planet Positions"
+                                : "Stellarium Modern Sky Culture", lines[index]);
                     } else paragraph(article, lines[index], 16);
                 }
             }

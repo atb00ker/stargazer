@@ -1,6 +1,7 @@
 """Exercise a fresh install on a disposable Android emulator."""
 import argparse
 from contextlib import contextmanager
+import math
 import os
 from pathlib import Path
 import re
@@ -22,7 +23,13 @@ def adb(*arguments):
 
 
 def window():
-    if DUMP not in adb("shell", "uiautomator", "dump", DUMP):
+    try:
+        if DUMP not in adb("shell", "uiautomator", "dump", DUMP):
+            return None
+    except subprocess.CalledProcessError as error:
+        if error.returncode != 137:
+            raise
+        print("Android killed the screen reader. Reading the screen again.")
         return None
     return ET.fromstring(adb("exec-out", "cat", DUMP))
 
@@ -83,7 +90,7 @@ def back():
 
 
 def check_camera_controls(button):
-    labels = ("AR On", "Align the Sky", "Settings", "Hide Camera Controls")
+    labels = ("AR On", "Switch to VR", "Tours", "Settings", "Hide Camera Controls")
     positions = [bounds(find(label, view_class=button)) for label in labels]
     assert all(rect[1::2] == positions[0][1::2] for rect in positions), "Camera controls are not in one row"
     assert all(left[2] < right[0] for left, right in zip(positions, positions[1:])), "Camera buttons touch"
@@ -95,7 +102,7 @@ def check_camera_controls(button):
                    for node in tree.iter("node")), "Camera controls are still visible"
     left, top, right, bottom = bounds(reveal)
     adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
-    find("Align the Sky", view_class=button)
+    find("Tours", view_class=button)
     find("Hide Camera Controls", tap=True, view_class=button)
     find("Show Camera Controls")
     back()
@@ -147,6 +154,83 @@ def toggle_ar(button, times):
         find("AR On", tap=True, view_class=button)
     find("AR Off", view_class=button)
     assert camera_events("CONNECT") == before, "Switching AR reopened the camera"
+
+
+def aim(heading, altitude):
+    """Hold the virtual phone upright and point its rear camera, in degrees east of north and above the horizon."""
+    turn, climb = math.radians(heading), math.radians(altitude)
+    north, down = 30, 35  # Microtesla, close to the field in Tokyo.
+    field = (-math.sin(turn) * north, -math.cos(turn) * math.sin(climb) * north - math.cos(climb) * down,
+             -math.cos(turn) * math.cos(climb) * north + math.sin(climb) * down)
+    weight = (0, 9.81 * math.cos(climb), -9.81 * math.sin(climb))
+    adb("emu", "sensor", "set", "acceleration", ":".join(f"{part:.3f}" for part in weight))
+    adb("emu", "sensor", "set", "magnetic-field", ":".join(f"{part:.3f}" for part in field))
+
+
+def check_tour(button):
+    """Follow the spoken directions until the tour introduces its first stop."""
+    aim(180, 40)
+    find("Tours", tap=True, view_class=button)
+    find("Everything here is above the horizon")
+    audit("Tours")
+    picture("tours")
+    find("Tonight", tap=True, view_class=button)
+    find("End Tour", view_class=button)
+    audit("Tour stop")
+    picture("tour-search")
+    heading, altitude, turn, climb, last = 180, 40, 40, 20, ""
+    for _ in range(25):
+        time.sleep(3)
+        shown = texts()
+        if not shown:
+            continue
+        guidance = next((text for text in shown
+                         if re.fullmatch(r"(Turn|Look|Almost|Hold|Finding)[^.]{0,30}[.…]", text)), None)
+        if guidance is None:
+            break
+        lowered = guidance.lower()
+        if last and ("right" in last) != ("right" in lowered):
+            turn = max(6, turn / 2)
+        if last and ("up" in last) != ("up" in lowered):
+            climb = max(4, climb / 2)
+        heading += turn if "right" in lowered or "around" in lowered else -turn if "left" in lowered else 0
+        altitude += climb if "look up" in lowered else -climb if "look down" in lowered else 0
+        altitude = max(-20, min(85, altitude))
+        aim(heading, altitude)
+        last = lowered
+    else:
+        raise AssertionError(f"The tour never arrived. It last said: {last}")
+    picture("tour-arrived")
+    find("Next", tap=True, view_class=button)
+    find("Previous", view_class=button)
+    find("End Tour", tap=True, view_class=button)
+    find("Tours", view_class=button)
+    print(f"Tour arrived facing {heading:.0f} degrees and {altitude:.0f} degrees up.")
+
+
+def check_drawn_sky(button):
+    """The drawn sky needs no camera, follows the phone and survives a restart."""
+    find("Switch to VR", tap=True, view_class=button)
+    find("Switch to Camera", view_class=button)
+    for name, heading in (("north", 0), ("east", 90), ("south", 180), ("west", 270)):
+        aim(heading, 30)
+        find("Pointing ")
+        time.sleep(4)
+        print("Drawn sky:", find("Pointing ").get("content-desc"))
+        picture("drawn-" + name)
+    memory = re.search(r"TOTAL(?: PSS:)? +(\d+)", adb("shell", "dumpsys", "meminfo", PACKAGE))
+    print("Drawn sky memory:", f"{int(memory[1]) / 1024:.0f} MiB" if memory else "not reported")
+    assert camera_events("DISCONNECT") == camera_events("CONNECT"), "The drawn sky kept the camera open"
+    audit("Drawn sky")
+    check_tour(button)
+    find("Settings", tap=True, view_class=button)
+    assert find("Constellation Figures").get("checked") == "true"
+    back()
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "am", "start", "-W", "-n", ACTIVITY)
+    find("Switch to Camera", tap=True, view_class=button)
+    find("AR Off", view_class=button)
+    print("Drawn sky passed switching, turning and restart.")
 
 
 def check_camera_lifecycle(button):
@@ -482,6 +566,7 @@ def main(apk, gps_probe_apk=None, streaming=False, retry=False):
     check_night_mode(button)
     check_camera_lifecycle(button)
     check_sky_taps(button)
+    check_drawn_sky(button)
     find("Settings", tap=True, view_class=button)
     audit("Settings")
     assert find("Automatic Sky Tracking").get("checked") == "true"
@@ -564,4 +649,8 @@ if __name__ == "__main__":
     arguments = parser.parse_args()
     if arguments.retry and not arguments.streaming:
         parser.error("--retry requires --streaming")
-    main(arguments.apk, arguments.gps_probe, arguments.streaming, arguments.retry)
+    try:
+        main(arguments.apk, arguments.gps_probe, arguments.streaming, arguments.retry)
+    except BaseException:
+        picture("failure")
+        raise
