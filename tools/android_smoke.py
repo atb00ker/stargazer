@@ -57,7 +57,7 @@ def back():
 
 
 def check_camera_controls(button):
-    labels = ("AR On", "Align Moon", "Settings", "Hide Camera Controls")
+    labels = ("AR On", "Align the Sky", "Settings", "Hide Camera Controls")
     positions = [bounds(find(label, view_class=button)) for label in labels]
     assert all(rect[1::2] == positions[0][1::2] for rect in positions), "Camera controls are not in one row"
     assert all(left[2] < right[0] for left, right in zip(positions, positions[1:])), "Camera buttons touch"
@@ -69,7 +69,7 @@ def check_camera_controls(button):
                    for node in tree.iter("node")), "Camera controls are still visible"
     left, top, right, bottom = bounds(reveal)
     adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
-    find("Align Moon", view_class=button)
+    find("Align the Sky", view_class=button)
     find("Hide Camera Controls", tap=True, view_class=button)
     find("Show Camera Controls")
     back()
