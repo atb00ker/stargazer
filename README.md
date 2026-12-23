@@ -21,9 +21,11 @@ Point an Android phone at the night sky and switch on AR to trace constellation 
 
 Hold the phone steady with the Moon, a planet or a bright star in view. After about two seconds the app recognizes it and corrects the compass and tilt. One very bright object is enough, and patterns such as Orion's Belt work too. You can also tap **Align** in the camera bar, choose what you see and tap it in the camera view.
 
-Open **Settings** in the camera bar to change **Location**, browse the **Field Guide** or turn off **Automatic Sky Tracking** to save battery. Settings also names the object that the camera last recognized.
+Open **Settings** in the camera bar to change **Location**, browse the **Field Guide** or turn off **Constellation Figures** or **Automatic Sky Tracking**. Settings also names the object that the camera last recognized.
 
 The camera fills the screen. The bar at the top shows the time and, with AR on, the direction and height that the phone points at. Use the down arrow in the camera bar to hide the controls and keep only that bar. Tap the sky to show them again.
+
+Tap **Draw Sky** to replace the camera with a painted sky that follows the phone. It shows the stars, planets, the Moon with its current phase, the Milky Way and cloud-like constellation figures. It also works under cloud and by day. The [figure notes](docs/figures.md) say which parts are real. Tap **Camera** to return.
 
 The moon button in the top bar turns on **Night Mode**. The whole app becomes dim red, so your eyes stay used to the dark. Lower the screen brightness as well.
 

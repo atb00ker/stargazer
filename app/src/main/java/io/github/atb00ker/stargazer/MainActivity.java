@@ -38,6 +38,7 @@ import android.content.res.ColorStateList;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 
 public final class MainActivity extends Activity {
     private static final int REQUEST_CAMERA = 1;
@@ -67,6 +68,10 @@ public final class MainActivity extends Activity {
     private CameraPreview camera;
     private Button toggle;
     private boolean automaticTracking, analysisUnavailable;
+    /** Show a drawn sky instead of the camera. */
+    private boolean drawn;
+    private boolean figuresShown;
+    private Button viewAction;
     private String locationName;
     private long fixTime;  // Elapsed realtime of a device fix, zero for a chosen place.
     private boolean staleReported;
@@ -165,7 +170,7 @@ public final class MainActivity extends Activity {
             @Override public void status(String message, boolean retry) {
                 cameraReady = message.isEmpty();
                 cameraStatus.setText(message);
-                cameraNotice.setVisibility(cameraReady ? View.GONE : View.VISIBLE);
+                cameraNotice.setVisibility(cameraReady || drawn ? View.GONE : View.VISIBLE);
                 cameraAction.setVisibility(retry ? View.VISIBLE : View.GONE);
                 updateOverlay();
             }
@@ -258,13 +263,18 @@ public final class MainActivity extends Activity {
         });
         addControl(controls, toggle, "constellation", 0);
 
+        viewAction = button("", () -> {
+            setDrawn(!drawn);
+            getPreferences(MODE_PRIVATE).edit().putBoolean("drawnSky", drawn).apply();
+        });
+        addControl(controls, viewAction, "camera", 6);
         alignAction = button("Align", this::alignmentAction);
         alignAction.setContentDescription("Align the Sky");
-        addControl(controls, alignAction, "compass", 8);
-        addControl(controls, button("Settings", this::showCameraSettings), "settings", 8);
+        addControl(controls, alignAction, "compass", 6);
+        addControl(controls, button("Settings", this::showCameraSettings), "settings", 6);
         hideControls = Ui.iconButton(this, "down", "Hide Camera Controls", () -> setControlsHidden(true));
         LinearLayout.LayoutParams hideParams = new LinearLayout.LayoutParams(dp(48), -1);
-        hideParams.setMarginStart(dp(8));
+        hideParams.setMarginStart(dp(6));
         controls.addView(hideControls, hideParams);
         cameraControls.addView(controls, new LinearLayout.LayoutParams(-1, -2));
         overlay.addView(cameraControls, new FrameLayout.LayoutParams(-1, -2,
@@ -285,6 +295,9 @@ public final class MainActivity extends Activity {
         var prefs = getPreferences(MODE_PRIVATE);
         automaticTracking = prefs.getBoolean("automaticTracking", true);
         setNight(prefs.getBoolean("nightMode", false));
+        figuresShown = prefs.getBoolean("figures", true);
+        sky.showFigures(figuresShown);
+        setDrawn(prefs.getBoolean("drawnSky", false));
         if (prefs.contains("latitude")) {
             setLocation(Double.longBitsToDouble(prefs.getLong("latitude", 0)),
                     Double.longBitsToDouble(prefs.getLong("longitude", 0)),
@@ -294,10 +307,11 @@ public final class MainActivity extends Activity {
         new Thread(() -> {
             try {
                 Catalog loaded = Catalog.load(getAssets());
+                Map<String, Figures.Figure> figures = Figures.load(getAssets());
                 runOnUiThread(() -> {
                     if (isDestroyed()) return;
                     catalog = loaded;
-                    sky.setCatalog(loaded);
+                    sky.setCatalog(loaded, figures);
                     updateOverlay();
                 });
             } catch (IOException | RuntimeException failure) {
@@ -314,6 +328,24 @@ public final class MainActivity extends Activity {
     private static void applyLegacyInsets(View view, WindowInsets insets) {
         view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
                 insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+    }
+
+    private void setDrawn(boolean enabled) {
+        drawn = enabled;
+        clearCard();
+        sky.setDrawn(enabled);
+        cameraReady = false;
+        if (enabled) camera.stop();
+        cameraNotice.setVisibility(View.GONE);
+        toggle.setVisibility(enabled ? View.GONE : View.VISIBLE);
+        alignAction.setVisibility(enabled ? View.GONE : View.VISIBLE);
+        viewAction.setText(enabled ? "Camera" : "Draw Sky");
+        String description = enabled ? "Switch to Camera" : "Switch to Drawn Sky";
+        viewAction.setContentDescription(description);
+        viewAction.setTooltipText(description);
+        viewAction.setCompoundDrawables(null, Ui.icon(this, enabled ? "camera" : "star", PAPER, 21), null, null);
+        updateOverlay();
+        resumeCameraIfReady();
     }
 
     private void setNight(boolean enabled) {
@@ -433,8 +465,8 @@ public final class MainActivity extends Activity {
 
     private void resumeCameraIfReady() {
         if (!resumed || !cameraMode || guide != null || locationPicker != null) return;
-        if (cameraGranted() && havingLocation) camera.start();
-        else returnToSetup();
+        if (!cameraGranted() || !havingLocation) returnToSetup();
+        else if (!drawn) camera.start();
     }
 
     private void returnToSetup() {
@@ -474,10 +506,10 @@ public final class MainActivity extends Activity {
         toggle.setText(augment ? "AR On" : "AR Off");
         toggle.setSelected(augment);
         styleButton(toggle, augment);
-        boolean requested = cameraMode && augment && havingLocation && resumed && guide == null
+        boolean requested = cameraMode && (augment || drawn) && havingLocation && resumed && guide == null
                 && locationPicker == null && catalog != null;
-        boolean active = requested && cameraReady;
-        boolean tracking = requested && automaticTracking && !analysisUnavailable;
+        boolean active = requested && (cameraReady || drawn);
+        boolean tracking = requested && !drawn && automaticTracking && !analysisUnavailable;
         sky.setTracking(tracking && active);
         camera.setAnalysis(tracking);
         sky.setVisibility(active ? View.VISIBLE : View.GONE);
@@ -489,7 +521,7 @@ public final class MainActivity extends Activity {
         } else {
             finishAlignment();
             sky.stop();
-            String message = !augment ? "" : catalogFailed ? "The bundled sky catalog could not be opened."
+            String message = !augment && !drawn ? "" : catalogFailed ? "The bundled sky catalog could not be opened."
                     : !havingLocation ? "Set an observing location to align the sky."
                     : catalog == null ? "Opening sky catalog…" : "";
             showSkyStatus(message);
@@ -498,7 +530,7 @@ public final class MainActivity extends Activity {
 
     private void showSkyStatus(CharSequence message) {
         skyStatus.setText(message);
-        skyStatus.setVisibility(controlsHidden || !augment || message.length() == 0 ? View.GONE : View.VISIBLE);
+        skyStatus.setVisibility(controlsHidden || !augment && !drawn || message.length() == 0 ? View.GONE : View.VISIBLE);
     }
 
     private void setControlsHidden(boolean hidden) {
@@ -580,17 +612,7 @@ public final class MainActivity extends Activity {
         scroll.addView(body);
         Dialog dialog = Ui.sheet(this, "Settings", scroll);
 
-        Switch tracking = new Switch(this);
-        tracking.setText("Automatic Sky Tracking");
-        tracking.setTextColor(PAPER);
-        tracking.setTextSize(16);
-        tracking.setTypeface(Typeface.DEFAULT_BOLD);
-        tracking.setSwitchPadding(dp(8));
-        tracking.setMinHeight(dp(48));
-        int[][] states = {{android.R.attr.state_checked}, {}};
-        tracking.setThumbTintList(new ColorStateList(states, new int[]{Ui.ACCENT, MUTED}));
-        tracking.setTrackTintList(new ColorStateList(states, new int[]{0xff3976a7, Ui.RULE}));
-        tracking.setChecked(automaticTracking);
+        Switch tracking = settingsSwitch("Automatic Sky Tracking", automaticTracking);
         body.addView(tracking, new LinearLayout.LayoutParams(-1, -2));
         TextView detail = text("", 14);
         detail.setTextColor(MUTED);
@@ -605,6 +627,8 @@ public final class MainActivity extends Activity {
                     message = "Recognizes the Moon, planets and bright stars in the camera and corrects the compass. May use more battery.";
                 } else if (analysisUnavailable) {
                     message = "Using phone sensors. Switch tracking off and on to retry.";
+                } else if (drawn) {
+                    message = "Works in the camera view. The drawn sky keeps the last correction.";
                 } else if (!augment) {
                     message = "Turn on AR to start recognizing the sky.";
                 } else if (sky.trackingLocked()) {
@@ -626,6 +650,13 @@ public final class MainActivity extends Activity {
             updateOverlay();
             describe.run();
         });
+        Switch figures = settingsSwitch("Constellation Figures", figuresShown);
+        figures.setOnCheckedChangeListener((view, enabled) -> {
+            figuresShown = enabled;
+            getPreferences(MODE_PRIVATE).edit().putBoolean("figures", enabled).apply();
+            sky.showFigures(enabled);
+        });
+        body.addView(figures, new LinearLayout.LayoutParams(-1, -2));
         settingsLink(body, "Location", "pin", () -> {
             dialog.dismiss();
             chooseLocation();
@@ -636,6 +667,21 @@ public final class MainActivity extends Activity {
         });
         dialog.show();
         describe.run();
+    }
+
+    private Switch settingsSwitch(String label, boolean checked) {
+        Switch choice = new Switch(this);
+        choice.setText(label);
+        choice.setTextColor(PAPER);
+        choice.setTextSize(16);
+        choice.setTypeface(Typeface.DEFAULT_BOLD);
+        choice.setSwitchPadding(dp(8));
+        choice.setMinHeight(dp(48));
+        int[][] states = {{android.R.attr.state_checked}, {}};
+        choice.setThumbTintList(new ColorStateList(states, new int[]{Ui.ACCENT, MUTED}));
+        choice.setTrackTintList(new ColorStateList(states, new int[]{0xff3976a7, Ui.RULE}));
+        choice.setChecked(checked);
+        return choice;
     }
 
     private void settingsLink(LinearLayout body, String label, String icon, Runnable action) {
@@ -800,7 +846,7 @@ public final class MainActivity extends Activity {
             clearCard();
             return;
         }
-        if (catalog == null || !augment) return;
+        if (catalog == null || !augment && !drawn) return;
         selection = id;
         sky.setSelection(id);
         card.removeAllViews();
@@ -815,7 +861,8 @@ public final class MainActivity extends Activity {
         styleButton(read, true);
         LinearLayout.LayoutParams row = new LinearLayout.LayoutParams(-1, -2);
         row.topMargin = dp(12);
-        card.addView(read, row);
+        // There is nothing real to align with in a drawn sky.
+        if (entry || !drawn) card.addView(read, row);
         card.setVisibility(View.VISIBLE);
         card.announceForAccessibility(title);
     }

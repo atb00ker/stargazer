@@ -183,6 +183,51 @@ final class SkyMath {
             }
         }
 
+        /** Screen position even outside the view. Returns whether the point lies ahead. */
+        boolean place(Point point, double[] axes, float[] corners, int index) {
+            double depth = dot(point, axes, 6), near = max(depth, 0.1) / focal;
+            corners[index] = (float) (halfWidth + dot(point, axes, 0) / near);
+            corners[index + 1] = (float) (halfHeight + dot(point, axes, 3) / near);
+            return depth > 0;
+        }
+
+        /**
+         * Outline of the screen on one side of the horizon, which is a straight line in this projection.
+         * Returns the number of coordinates written, zero when that side is out of view.
+         */
+        int side(double[] axes, boolean sky, float[] outline) {
+            float[] frame = {0, 0, (float) (2 * halfWidth), 0, (float) (2 * halfWidth), (float) (2 * halfHeight),
+                    0, (float) (2 * halfHeight)};
+            int used = 0;
+            for (int index = 0; index < 8; index += 2) {
+                int next = (index + 2) % 8;
+                double here = height(axes, frame[index], frame[index + 1]) * (sky ? 1 : -1);
+                double there = height(axes, frame[next], frame[next + 1]) * (sky ? 1 : -1);
+                if (here >= 0) {
+                    outline[used++] = frame[index];
+                    outline[used++] = frame[index + 1];
+                }
+                if (here >= 0 != there >= 0) {
+                    double share = here / (here - there);
+                    outline[used++] = (float) (frame[index] + share * (frame[next] - frame[index]));
+                    outline[used++] = (float) (frame[index + 1] + share * (frame[next + 1] - frame[index + 1]));
+                }
+            }
+            return used;
+        }
+
+        private double height(double[] axes, double x, double y) {
+            return axes[2] * (x - halfWidth) + axes[5] * (y - halfHeight) + axes[8] * focal;
+        }
+
+        /** The nearest point of the horizon line, then the turn in degrees that points down there. */
+        void fall(double[] axes, float[] result) {
+            double slope = max(hypot(axes[2], axes[5]), 1e-3), away = -axes[8] * focal / (slope * slope);
+            result[0] = (float) (halfWidth + axes[2] * away);
+            result[1] = (float) (halfHeight + axes[5] * away);
+            result[2] = (float) toDegrees(atan2(axes[2], -axes[5]));
+        }
+
         /** Unit ray through a screen point in camera sensor coordinates. */
         double[] sensorRay(float x, float y, int rotation) {
             double right = (x - halfWidth) / focal, down = (y - halfHeight) / focal;
