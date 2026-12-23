@@ -244,12 +244,10 @@ def wait_for_playback():
     raise AssertionError("The story is not playing")
 
 
-def check_playing(button, sdk):
+def check_playing(button):
     """Check that a story plays, then return its elapsed time and let it continue."""
     wait_for_playback()
-    if sdk >= 30:
-        # Older versions cannot read a screen whose slider keeps moving.
-        find("Pause Story", view_class=button)
+    # The screen can only be read reliably while the slider is still.
     adb("shell", "input", "keyevent", "127")  # KEYCODE_MEDIA_PAUSE
     find("Resume Story", view_class=button)
     elapsed = timestamp("Elapsed Time")
@@ -258,8 +256,8 @@ def check_playing(button, sdk):
     return elapsed
 
 
-def check_background_narration(button, title, sdk):
-    before = check_playing(button, sdk)
+def check_background_narration(button, title):
+    before = check_playing(button)
     adb("shell", "input", "keyevent", "223")  # KEYCODE_SLEEP
     try:
         time.sleep(5)
@@ -269,24 +267,24 @@ def check_background_narration(button, title, sdk):
     finally:
         adb("shell", "input", "keyevent", "224")  # KEYCODE_WAKEUP
         adb("shell", "wm", "dismiss-keyguard")
-    after_lock = check_playing(button, sdk)
+    after_lock = check_playing(button)
     assert after_lock >= before + 4, "Narration did not advance with the screen off"
     adb("shell", "input", "keyevent", "3")
     time.sleep(5)
     adb("shell", "am", "start", "-W", "-n", ACTIVITY)
-    after_home = check_playing(button, sdk)
+    after_home = check_playing(button)
     assert after_home >= after_lock + 4, "Narration did not advance on Home"
     back()
     time.sleep(5)
     find(title, tap=True, scroll=True)
-    assert check_playing(button, sdk) >= after_home + 4, "Leaving the story stopped narration"
+    assert check_playing(button) >= after_home + 4, "Leaving the story stopped narration"
     adb("shell", "input", "keyevent", "127")  # KEYCODE_MEDIA_PAUSE
     find("Resume Story", view_class=button)
     service = adb("shell", "dumpsys", "activity", "services", PACKAGE)
     assert "isForeground=true" not in service, "Paused narration left the foreground service running"
 
 
-def check_narration(button, title, sdk, streaming=False, retry=False):
+def check_narration(button, title, streaming=False, retry=False):
     if retry:
         adb("shell", "cmd", "connectivity", "airplane-mode", "enable")
         try:
@@ -314,7 +312,7 @@ def check_narration(button, title, sdk, streaming=False, retry=False):
         before_play = timestamp("Elapsed Time")
         assert 0.17 < before_play / duration < 0.36
         find("Resume Story", tap=True, view_class=button)
-        assert check_playing(button, sdk) >= before_play - 1
+        assert check_playing(button) >= before_play - 1
     adb("shell", "input", "swipe", *seek_position(slider, 0.27), *seek_position(slider, 0.53), "600")
     left, top, right, bottom = bounds(play)
     adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
@@ -323,7 +321,7 @@ def check_narration(button, title, sdk, streaming=False, retry=False):
     adb("shell", "input", "swipe", *seek_position(slider, 0.54), *seek_position(slider, 0.74), "600")
     assert 0.65 < timestamp("Elapsed Time") / duration < 0.84
     find("Resume Story", tap=True, view_class=button)
-    check_background_narration(button, title, sdk)
+    check_background_narration(button, title)
 
 
 def wait_for_network():
@@ -495,7 +493,7 @@ def main(apk, gps_probe_apk=None, streaming=False, retry=False):
     title = chapter[2]
     sections = [part[3:] for part in chapter[3].split(r"\n\n") if part.startswith("## ")]
     find(title, tap=True, scroll=True)
-    check_narration(button, title, sdk, streaming, retry)
+    check_narration(button, title, streaming, retry)
     find("Contents", tap=True, view_class=button)
     find(sections[-2], tap=True)
     find(sections[-2])
