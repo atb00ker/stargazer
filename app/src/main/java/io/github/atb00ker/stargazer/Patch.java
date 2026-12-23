@@ -43,6 +43,17 @@ final class Patch {
             ahead |= projection.place(points[index], axes, corners, 2 * index);
             raised |= points[index].up > 0;
         }
-        if (raised && ahead) canvas.drawBitmapMesh(picture, CELLS, CELLS, corners, 0, null, 0, paint);
+        if (raised && ahead && onScreen(canvas)) canvas.drawBitmapMesh(picture, CELLS, CELLS, corners, 0, null, 0, paint);
+    }
+
+    private boolean onScreen(Canvas canvas) {
+        float left = Float.MAX_VALUE, top = Float.MAX_VALUE, right = -Float.MAX_VALUE, bottom = -Float.MAX_VALUE;
+        for (int index = 0; index < corners.length; index += 2) {
+            left = Math.min(left, corners[index]);
+            right = Math.max(right, corners[index]);
+            top = Math.min(top, corners[index + 1]);
+            bottom = Math.max(bottom, corners[index + 1]);
+        }
+        return right > 0 && bottom > 0 && left < canvas.getWidth() && top < canvas.getHeight();
     }
 }
