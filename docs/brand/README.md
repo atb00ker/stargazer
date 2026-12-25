@@ -55,3 +55,7 @@ Josefin Sans (wordmark, headings) and Inter (body). Both are under the SIL Open 
 - Use the files as they are: no stretching, rotating, outlines, shadows or gradients.
 - On dark backgrounds use `icon-on-dark` and the `-white` lockups.
 - In text, write "Stargazer" with a capital S.
+
+## Trademark
+
+The Stargazer™ name and logo are trademarks of this project. The repository's license does not cover them or the image files in this folder, and nobody may use them for another project. See [TRADEMARKS.md](../../TRADEMARKS.md).
