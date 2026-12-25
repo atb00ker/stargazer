@@ -57,6 +57,6 @@ In the **Field Guide**, each constellation starts with its chart and observing n
 
 See the [catalog and content license](docs/catalog.md), [story sources and audio generation](docs/stories.md), [performance protocol](docs/performance.md) and [F-Droid submission setup](docs/fdroid.md). The Android code uses the MIT License. Bundled datasets and adaptations retain their documented Creative Commons terms.
 
-## Trademarks
+## Branding Permissions
 
-The Stargazer™ name and logo are trademarks of this project and are not covered by the license. See [TRADEMARKS.md](TRADEMARKS.md) before using them anywhere else.
+See [BRANDING.md](BRANDING.md) for logo and icon reuse, including in forks.
