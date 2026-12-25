@@ -56,3 +56,7 @@ The Android Actions job publishes `stargazer-offline-test-apk` and `stargazer-st
 In the **Field Guide**, each constellation starts with its chart and observing notes, followed by **Notable Stars** and **Nearby Constellations**. Scroll to **Stories** for a full chapter on every constellation, from ancient mythology to the people and discoveries behind later figures. Chapters have a table of contents, remember your reading position and include English narration. Shorter **Companion Stories** explore individual figures and stars. Search by name, by designation such as Alpha Orionis or 58 Ori, by HIP number or by a familiar pattern such as Big Dipper. **Observing Tips** is a separate page. Credits, references and licenses live under **About Stargazer**.
 
 See the [catalog and content license](docs/catalog.md), [story sources and audio generation](docs/stories.md), [performance protocol](docs/performance.md) and [F-Droid submission setup](docs/fdroid.md). The Android code uses the MIT License. Bundled datasets and adaptations retain their documented Creative Commons terms.
+
+## Trademarks
+
+The Stargazer™ name and logo are trademarks of this project and are not covered by the license. See [TRADEMARKS.md](TRADEMARKS.md) before using them anywhere else.
