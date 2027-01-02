@@ -30,7 +30,7 @@ the actual objects.
 | [F-012](#f-012-browse-the-field-guide-offline) | Browse the field guide offline | Supported | Both Android editions, without observing permissions |
 | [F-013](#f-013-play-or-resume-narration) | Play or resume narration | Supported | Both Android editions, with network required for streaming narration |
 | [F-014](#f-014-show-persistent-ar-and-vr-states-and-direct-moon-alignment) | Show persistent AR and VR states and direct Moon alignment | Required | Both Android editions |
-| [F-015](#f-015-verify-reference-phones-and-distribute-signed-releases) | Verify reference phones and distribute signed releases | Required | Maintainers and physical-device testers |
+| [F-015](#f-015-verify-reference-phones-and-distribute-apks) | Verify reference phones and distribute APKs | Required | Maintainers and physical-device testers |
 
 ## Prepare to Observe
 
@@ -289,7 +289,7 @@ dp touch targets.
 buttons stay in place, a screen reader announces both states, and the Moon
 button in live view opens the correct alignment action.
 
-### F-015 Verify reference phones and distribute signed releases
+### F-015 Verify reference phones and distribute APKs
 
 **Required** for Maintainers and physical-device testers.
 
@@ -301,13 +301,12 @@ targets 33 ms; total proportional memory targets 140 MiB; 15-minute battery loss
 targets at most five points, at most two points higher than camera-only. Compare
 start/end P95 (up to 25% increase), geometric error (5° median and 10° maximum),
 stationary jitter (1° RMS) and pan lag (150 ms). Record artifact and installed
-sizes. Release verified signed builds through GitHub without putting signing
-into CI.
+sizes. Distribute verified build artifacts through GitHub Actions and GitHub Releases.
 
 **Acceptance.** Measure a stock Moto G5 Plus and compare a Pixel 6a under
 repeated 15-minute sessions, with AR and automatic tracking on and off; record
-false locks, misses and recovery against reference objects. Confirm both signed
-editions install and that updating preserves their edition-specific local data.
+false locks, misses and recovery against reference objects. Confirm installability for both editions and report whether compatible updates
+preserve their edition-specific local data.
 
 ## Open Questions
 
@@ -315,7 +314,6 @@ editions install and that updating preserves their edition-specific local data.
   in landscape, while panning north, in bright city scenes and after permission
   loss or camera contention?
 - F-015 still needs physical tracking and power evidence, plus an installable
-  signed release. Debug workflow artifacts and a separate offline F-Droid recipe
-  exist.
+  GitHub release. Debug workflow APKs are already available.
 - Should a different narration voice or expanded city alias coverage be
   approved? Current bundled and connected narration behavior remains F-013.
